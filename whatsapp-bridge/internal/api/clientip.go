@@ -8,16 +8,13 @@ import (
 	"sync"
 )
 
-// Trusted reverse proxies, set once at startup from TRUSTED_PROXIES.
-// Empty (the default) means X-Forwarded-For is never trusted.
+// Trusted reverse proxies from TRUSTED_PROXIES; empty means X-Forwarded-For is ignored.
 var (
 	trustedProxiesMu sync.RWMutex
 	trustedProxies   []*net.IPNet
 )
 
-// ParseTrustedProxies parses a comma-separated list of IP addresses and CIDR
-// ranges (for example "10.0.0.1, 172.18.0.0/16, ::1"). A bare IP is treated as
-// a single-host range. An empty string returns an empty list.
+// ParseTrustedProxies parses a comma-separated list of IPs and CIDR ranges.
 func ParseTrustedProxies(spec string) ([]*net.IPNet, error) {
 	var nets []*net.IPNet
 	for _, part := range strings.Split(spec, ",") {
@@ -46,9 +43,7 @@ func ParseTrustedProxies(spec string) ([]*net.IPNet, error) {
 	return nets, nil
 }
 
-// ConfigureTrustedProxies sets the reverse proxies whose X-Forwarded-For header
-// is honoured. It is called once at startup; an invalid entry returns an error
-// and leaves the current setting unchanged.
+// ConfigureTrustedProxies sets the proxies whose X-Forwarded-For header is trusted.
 func ConfigureTrustedProxies(spec string) error {
 	nets, err := ParseTrustedProxies(spec)
 	if err != nil {
@@ -60,7 +55,7 @@ func ConfigureTrustedProxies(spec string) error {
 	return nil
 }
 
-// isTrustedProxy reports whether ip is inside one of the configured trusted proxy ranges.
+// isTrustedProxy reports whether ip is in a trusted proxy range.
 func isTrustedProxy(ip net.IP) bool {
 	if ip == nil {
 		return false
@@ -75,16 +70,8 @@ func isTrustedProxy(ip net.IP) bool {
 	return false
 }
 
-// clientIP returns the address used for rate limiting and audit logs.
-//
-// By default it is r.RemoteAddr, unchanged, so a client cannot pick its own
-// value by sending X-Forwarded-For. Only when the direct peer is a trusted
-// proxy is X-Forwarded-For read: the hops are walked from right to left and the
-// first one that is not itself a trusted proxy is returned. The right-most hops
-// were appended by our own proxies, while everything to their left can be
-// supplied by the client. If every hop is a trusted proxy, the left-most hop is
-// returned. If a hop is not a valid IP, or there is no header, the peer
-// address is used.
+// clientIP returns r.RemoteAddr, or, when the peer is a trusted proxy, the
+// right-most X-Forwarded-For hop that is not itself a trusted proxy.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
