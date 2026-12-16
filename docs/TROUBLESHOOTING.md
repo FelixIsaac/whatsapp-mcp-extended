@@ -1,22 +1,23 @@
 # Troubleshooting Runbook
 
-Common errors in the bridge, the MCP server and the Docker setup, with their cause and fix.
-Find your symptom or log line below. Each entry follows the same shape: **Symptom → Cause → Fix → Verify**.
+This guide covers the most common errors in the bridge, the MCP server and the Docker setup, and how to fix them.
+
+Find your symptom or log line below. Each entry follows the same shape: **Symptom → Cause → Solution → Verify**.
 
 Commands assume the default `docker-compose.yaml` (bridge API on `127.0.0.1:8180`, web UI on `127.0.0.1:8090`) and are run from the repository root.
 For how sessions expire and what forces a logout, see [Session Reliability](../README.md#session-reliability).
 
-- [Quick diagnostics](#quick-diagnostics)
-- [Connection errors](#connection-errors): 405, websocket 1006 / EOF, 401, KeepAlive timeout, reconnect loop
-- [Session and pairing](#session-and-pairing): logged out, stream replaced, QR code not showing
-- [Sending errors](#sending-errors): 463, anti-ban refusals, allowlist, API 401 / 429, single tick
-- [Database errors](#database-errors): read-only, locked, corrupted
-- [MCP server errors](#mcp-server-errors): `messages.db not found`, `BridgeError`, missing module
-- [Operational issues](#operational-issues): restart loops, high memory
+- [Quick Diagnostics](#quick-diagnostics)
+- [Connection Errors](#connection-errors): 405, websocket 1006 / EOF, 401, KeepAlive timeout, reconnect loop
+- [Session and Pairing](#session-and-pairing): logged out, stream replaced, QR code not showing
+- [Sending Errors](#sending-errors): 463, anti-ban refusals, allowlist, API 401 / 429, single tick
+- [Database Errors](#database-errors): read-only, locked, corrupted
+- [MCP Server Errors](#mcp-server-errors): `messages.db not found`, `BridgeError`, missing module
+- [Operational Issues](#operational-issues): restart loops, high memory
 
 ---
 
-## Quick diagnostics
+## Quick Diagnostics
 
 Run these first. Together they cover most of the entries below.
 
@@ -42,22 +43,22 @@ make status
 
 | `/api/health` says | Meaning | Go to |
 |---|---|---|
-| `connected: true` | Bridge is fine; the problem is elsewhere | [Sending errors](#sending-errors), [MCP server errors](#mcp-server-errors) |
-| `connected: false`, `needs_pairing: false` | Network or protocol problem; the session still exists | [Connection errors](#connection-errors) |
-| `needs_pairing: true` | Session is gone | [Logged out](#device-logged-out--needs_pairing-true) |
-| No response at all | Bridge not running or restarting | [Restart loops](#container-keeps-restarting) |
+| `connected: true` | Bridge is fine; the problem is elsewhere | [Sending Errors](#sending-errors), [MCP Server Errors](#mcp-server-errors) |
+| `connected: false`, `needs_pairing: false` | Network or protocol problem; the session still exists | [Connection Errors](#connection-errors) |
+| `needs_pairing: true` | Session is gone | [Device Logged Out](#device-logged-out--needs_pairing-true) |
+| No response at all | Bridge not running or restarting | [Container Keeps Restarting](#container-keeps-restarting) |
 
 ---
 
-## Connection errors
+## Connection Errors
 
-### `Client outdated (405)`
+### Error: "Client outdated (405)"
 
 **Symptom:** The bridge never connects and no QR code appears. Logs show `Client outdated (405) connect failure`.
 
 **Cause:** WhatsApp rejects clients whose protocol version is too old. The version comes from the `whatsmeow` dependency, and WhatsApp raises the minimum every few months, so a bridge that worked last month can suddenly start failing.
 
-**Fix:** Update whatsmeow and rebuild:
+**Solution:** Update whatsmeow and rebuild:
 
 ```bash
 cd whatsapp-bridge
@@ -72,16 +73,16 @@ If the build then fails with `not enough arguments in call to ...`, the new what
 
 **Verify:** `docker-compose logs -f whatsapp-bridge` shows `✓ Connected to WhatsApp!`, or a QR code if the device isn't paired yet.
 
-### Websocket `1006` / `EOF` on connect
+### Websocket `1006` / `EOF` on Connect
 
 **Symptom:** Logs show `websocket: close 1006 (abnormal closure)`, `EOF`, or repeated `AutoReconnect: attempt N (...)` lines with a network error.
 
 **Cause:** One of these:
-1. The client is outdated. WhatsApp sometimes closes the socket instead of returning a clean 405. Treat it as [405](#client-outdated-405) first.
+1. The client is outdated. WhatsApp sometimes closes the socket instead of returning a clean 405. Treat it as [405](#error-client-outdated-405) first.
 2. The network blocks or interrupts the connection (firewall, proxy, VPN, captive portal, or DNS failing inside the container). The compose file pins DNS to `8.8.8.8` / `8.8.4.4`, so a network that blocks public DNS also breaks the bridge.
 
-**Fix:**
-1. Update whatsmeow as described under [405](#client-outdated-405).
+**Solution:**
+1. Update whatsmeow as described under [405](#error-client-outdated-405).
 2. Check that the container can reach WhatsApp:
    ```bash
    docker-compose exec whatsapp-bridge wget -qO /dev/null --timeout=10 https://web.whatsapp.com && echo reachable
@@ -90,17 +91,17 @@ If the build then fails with `not enough arguments in call to ...`, the new what
 
 **Verify:** `/api/health` reports `connected: true` and `reconnect_errs: 0`.
 
-### `401` when connecting to WhatsApp
+### `401` When Connecting to WhatsApp
 
 **Symptom:** The bridge fails to connect with a `401` / `logged out` connect failure, and `/api/health` shows `needs_pairing: true`.
 
 **Cause:** WhatsApp no longer accepts this device's credentials: it was unlinked, or the session expired.
 
-**Fix:** See [Device logged out](#device-logged-out--needs_pairing-true).
+**Solution:** See [Device Logged Out](#device-logged-out--needs_pairing-true).
 
-> A `401` / `Unauthorized` from the **bridge's REST API** is a different problem: a missing or wrong `API_KEY`. See [API 401](#api-returns-401-unauthorized).
+> A `401` / `Unauthorized` from the **bridge's REST API** is a different problem: a missing or wrong `API_KEY`. See [API 401](#error-401-unauthorized-from-the-api).
 
-### KeepAlive timeout
+### KeepAlive Timeout
 
 **Symptom:** Repeated `⚠ KeepAlive timeout (errors: N)` warnings. They're sometimes followed by `KeepAlive: N consecutive failures, forcing disconnect+reconnect` or `✓ KeepAlive restored after timeout`.
 
@@ -110,29 +111,29 @@ If the build then fails with `not enough arguments in call to ...`, the new what
 - After **3** consecutive keepalive failures, it disconnects and reconnects.
 - If it stays disconnected for more than **3 minutes**, the watchdog logs `WATCHDOG: disconnected for ..., exiting to force container restart` and exits. Docker's `restart: unless-stopped` then starts it again.
 
-**Fix:** Occasional timeouts that end in `KeepAlive restored` need no action. If they're constant, check the host's network stability and power or sleep settings. On laptops, sleep is the most common cause.
+**Solution:** Occasional timeouts that end in `KeepAlive restored` need no action. If they're constant, check the host's network stability and power or sleep settings. On laptops, sleep is the most common cause.
 
 **Verify:** The timeouts stop, and `/api/health` shows `connected: true`.
 
-### `AutoReconnect: 30 consecutive failures, giving up`
+### Error: "AutoReconnect: 30 consecutive failures, giving up"
 
 **Symptom:** A long run of `AutoReconnect: attempt N` lines ending in `giving up (watchdog will restart)`, and the container restarts.
 
 **Cause:** The bridge couldn't reconnect 30 times in a row. The underlying error is shown in parentheses on each attempt line.
 
-**Fix:** Read the error in the attempt lines and follow the matching entry: [405](#client-outdated-405), [1006 / EOF](#websocket-1006--eof-on-connect) or [401](#401-when-connecting-to-whatsapp). The restart itself is intentional.
+**Solution:** Read the error in the attempt lines and follow the matching entry: [405](#error-client-outdated-405), [1006 / EOF](#websocket-1006--eof-on-connect) or [401](#401-when-connecting-to-whatsapp). The restart itself is intentional.
 
 ---
 
-## Session and pairing
+## Session and Pairing
 
-### Device logged out / `needs_pairing: true`
+### Device Logged Out / `needs_pairing: true`
 
 **Symptom:** Logs show `✗ Device logged out - credentials wiped, re-pairing required`. `/api/health` reports `needs_pairing: true`, and a QR code appears again after a restart.
 
 **Cause:** WhatsApp revoked the linked device. The usual reasons: it was removed under *Settings → Linked devices* on the phone, the phone was offline for more than 14 days, the companion device was inactive for more than 30 days, or WhatsApp flagged the session. See [Session Reliability](../README.md#session-reliability).
 
-**Fix:** Pair again:
+**Solution:** Pair again:
 
 ```bash
 make pair PHONE=+<country code><number>   # 8-digit pairing code, no QR needed
@@ -140,9 +141,9 @@ make pair PHONE=+<country code><number>   # 8-digit pairing code, no QR needed
 ```
 
 **Verify:** `/api/health` shows `needs_pairing: false` and `connected: true`.
-**Prevent:** Configure a webhook for the `logged_out` event so you hear about it immediately (see [WEBHOOK.md](WEBHOOK.md)).
+**Prevent:** Configure a webhook for the `logged_out` event so you hear about it immediately (see [WEBHOOK.md](./WEBHOOK.md)).
 
-### Stream replaced
+### Error: "Stream replaced"
 
 **Symptom:** The bridge exits with `✗ Stream replaced — another process took this session, exiting`. Two bridges may take turns kicking each other off, which looks like a restart loop.
 
@@ -151,7 +152,7 @@ make pair PHONE=+<country code><number>   # 8-digit pairing code, no QR needed
 - `go run main.go` was started locally while the container is still running.
 - An old container from a previous setup is still running.
 
-**Fix:** Keep exactly one bridge per session:
+**Solution:** Keep exactly one bridge per session:
 
 ```bash
 docker ps --format '{{.Names}}\t{{.Image}}\t{{.Status}}' | grep -i whatsapp
@@ -163,24 +164,24 @@ Stop any locally running `go run` / `whatsapp-bridge` process too.
 
 **Verify:** The bridge stays connected, and the log shows no new `Stream replaced` lines.
 
-### QR code not showing
+### QR Code Not Showing
 
 **Symptom:** No QR code appears in the logs or the web UI.
 
 **Cause and fix:**
 
-| Cause | How to tell | Fix |
+| Cause | How to tell | Solution |
 |---|---|---|
 | Already paired | `/api/health` shows `needs_pairing: false` | Nothing to do: the session is reused from `store/whatsapp.db` |
-| Client outdated | `405` or `1006` in the logs | [Update whatsmeow](#client-outdated-405) |
+| Client outdated | `405` or `1006` in the logs | [Update whatsmeow](#error-client-outdated-405) |
 | Terminal QR unreadable | The QR code wraps or looks distorted | Widen the terminal, use the web UI at `http://127.0.0.1:8090`, or use `make pair PHONE=...` |
 | Pairing attempt timed out | A pairing code expired (codes are valid for 160 s) | `make pair-reset`, then try again |
 
 ---
 
-## Sending errors
+## Sending Errors
 
-### Error `463` when sending
+### Error: "463" When Sending
 
 **Symptom:** A send fails and the error contains `463`. The log may also show `Could not resolve LID <id>@lid to a phone JID`.
 
@@ -188,11 +189,11 @@ Stop any locally running `go run` / `whatsapp-bridge` process too.
 1. **LID addressing.** WhatsApp now gives many one-to-one chats a LID address (`<id>@lid`), and the server refuses sends addressed directly to a LID. The bridge maps the LID back to the phone JID automatically, but only when it already knows the mapping. Mappings are learned while receiving messages, so a contact who has never messaged this device may not have one yet.
 2. **Account restriction.** whatsmeow users also report `463` when WhatsApp restricts an account after sending patterns that look automated.
 
-**Fix:**
+**Solution:**
 1. Send to the phone JID instead: `<country code><number>@s.whatsapp.net` (digits only, no `+`).
 2. If phone-JID sends also fail with `463`, the account is probably restricted. Stop sending, wait at least a day, and reduce volume. Enabling [anti-ban protection](#anti-ban-refused-the-send) helps prevent a repeat.
 
-### Anti-ban refused the send
+### Anti-Ban Refused the Send
 
 **Symptom:** A send fails with one of:
 - `antiban blocked send: antiban: daily warm-up limit reached`
@@ -203,26 +204,26 @@ Stop any locally running `go run` / `whatsapp-bridge` process too.
 - **Warm-up limit:** For the first `ANTIBAN_WARMUP_DAYS` (default 7) after enabling, sends per day are capped. The cap starts at `ANTIBAN_WARMUP_START_LIMIT` (default 20) and rises each day, up to 680 on the last warm-up day. After the warm-up period there's no daily cap. Daily counts are stored in `store/antiban_warmup.json`.
 - **Health pause:** Disconnects, keepalive timeouts, stream errors and failed sends raise a risk score. Sends pause when the score reaches `ANTIBAN_RISK_PAUSE_THRESHOLD` (default 70). They resume when it drops to 30. The score decays by 3 points every 5 minutes.
 
-**Fix:** Wait. These refusals are intentional. Don't work around them by raising limits on a number you care about.
+**Solution:** Wait. These refusals are intentional. Don't work around them by raising limits on a number you care about.
 
 - Warm-up limit: sending resumes the next day.
-- Health pause: fix whatever is raising the score (usually an unstable connection, see [Connection errors](#connection-errors)), then let the score decay.
+- Health pause: fix whatever is raising the score (usually an unstable connection, see [Connection Errors](#connection-errors)), then let the score decay.
 
-### Recipient blocked by the allowlist
+### Recipient Blocked by the Allowlist
 
 **Symptom:** A send fails with `recipient ... is blocked by WHATSAPP_ALLOWLIST_JIDS safety gate`.
 
 **Cause:** `WHATSAPP_ALLOWLIST_JIDS` is set, and the recipient isn't on the list.
 
-**Fix:** Add the recipient (a phone number or JID, comma-separated) to `WHATSAPP_ALLOWLIST_JIDS`, then recreate the bridge with `docker-compose up -d whatsapp-bridge`. Or unset the variable to allow all recipients.
+**Solution:** Add the recipient (a phone number or JID, comma-separated) to `WHATSAPP_ALLOWLIST_JIDS`, then recreate the bridge with `docker-compose up -d whatsapp-bridge`. Or unset the variable to allow all recipients.
 
-### API returns `401 Unauthorized`
+### Error: "401 Unauthorized" from the API
 
 **Symptom:** Calls to the bridge REST API return `Unauthorized`. In the MCP server this shows up as a `BridgeError` on every send or read.
 
 **Cause:** The `X-API-Key` header is missing or doesn't match the bridge's `API_KEY`. In Docker, both services read `API_KEY` from `.env`, so a mismatch usually means one container was started before `.env` changed.
 
-**Fix:** Make sure `.env` contains the key, then recreate both containers so they pick it up:
+**Solution:** Make sure `.env` contains the key, then recreate both containers so they pick it up:
 
 ```bash
 docker-compose up -d --force-recreate whatsapp-bridge whatsapp-mcp
@@ -232,19 +233,21 @@ When running the MCP server outside Docker, export the same key as `API_KEY` (or
 
 **Verify:** `make status` returns connection details instead of an error.
 
-### API returns `429 Rate limit exceeded`
+### Error: "429 Rate limit exceeded" from the API
+
+**Symptom:** Bridge API calls return `429 Rate limit exceeded`.
 
 **Cause:** The bridge API's own limit of **100 requests per minute per client IP** was hit. This limit comes from the bridge, not WhatsApp. It usually means a script or agent loop is polling too fast.
 
-**Fix:** Slow the caller down (poll less often, or use [webhooks](WEBHOOK.md) instead of polling). The window resets after a minute.
+**Solution:** Slow the caller down (poll less often, or use [webhooks](./WEBHOOK.md) instead of polling). The window resets after a minute.
 
-### Message sent, but only one grey tick
+### Message Sent, but Only One Grey Tick
 
 See [Messages Not Delivering](../README.md#messages-not-delivering) in the README. If the recipient isn't in your contacts and has never chatted with this number, also see [463](#error-463-when-sending): WhatsApp is stricter about first messages to unknown numbers.
 
 ---
 
-## Database errors
+## Database Errors
 
 The bridge keeps two SQLite databases in `store/` (bind-mounted from the host):
 
@@ -255,11 +258,13 @@ The bridge keeps two SQLite databases in `store/` (bind-mounted from the host):
 
 Both databases run in WAL mode, so `-wal` and `-shm` files next to them are normal. Back up all three files together, while the bridge is stopped.
 
-### `attempt to write a readonly database` / `unable to open database file`
+### Error: "attempt to write a readonly database"
+
+**Symptom:** The bridge fails with `attempt to write a readonly database` or `unable to open database file`.
 
 **Cause:** The container user can't write to `store/`. The bridge runs as the non-root `appuser` (UID/GID 1000 by default). Its entrypoint tries to `chown` the store at startup, but that can fail on some hosts, for example rootless Docker, SELinux, or filesystems that ignore ownership.
 
-**Fix:**
+**Solution:**
 - **Linux:** build with your own UID/GID so the container user matches the folder's owner:
   ```bash
   UID=$(id -u) GID=$(id -g) docker-compose build whatsapp-bridge
@@ -268,20 +273,24 @@ Both databases run in WAL mode, so `-wal` and `-shm` files next to them are norm
 - **SELinux** (Fedora, RHEL): label the bind mount by changing the volume to `./store:/app/whatsapp-bridge/store:Z`.
 - Check the folder's owner and permissions with `ls -ln store/`.
 
-### `database is locked`
+### Error: "database is locked"
+
+**Symptom:** Bridge or MCP logs show `database is locked`.
 
 **Cause:** Another process held a write lock for longer than the 5-second busy timeout. Common culprits:
-- A second bridge on the same `store/` (see [Stream replaced](#stream-replaced)).
+- A second bridge on the same `store/` (see [Stream Replaced](#error-stream-replaced)).
 - An open `sqlite3` shell or DB browser holding a write transaction on `messages.db`.
 - `store/` on a network share or synced folder (NFS, SMB, Dropbox and similar). SQLite's WAL mode needs a local filesystem.
 
-**Fix:** Close other writers, make sure only one bridge runs, and keep `store/` on a local disk.
+**Solution:** Close other writers, make sure only one bridge runs, and keep `store/` on a local disk.
 
-### `database disk image is malformed`
+### Error: "database disk image is malformed"
+
+**Symptom:** Queries or startup fail with `database disk image is malformed`.
 
 **Cause:** The database file is corrupted, usually after a crash during a write, a full disk, or copying the file while the bridge was running.
 
-**Fix:**
+**Solution:**
 
 ```bash
 docker-compose stop whatsapp-bridge
@@ -296,34 +305,36 @@ sqlite3 store/messages.db "PRAGMA integrity_check;"
 
 ---
 
-## MCP server errors
+## MCP Server Errors
 
-### `WhatsApp MCP: messages.db not found at ...`
+### Error: "messages.db not found"
 
-**Symptom:** The MCP server refuses to start, and the error names the path it searched.
+**Symptom:** The MCP server refuses to start with `WhatsApp MCP: messages.db not found at <path>`.
 
 **Cause:** The MCP server reads the bridge's `messages.db` directly, and it can't find the file. Either the bridge hasn't run yet (the file is created on its first start), or the store isn't mounted where the MCP server looks. It searches `WA_STORE_PATH`, then `/app/store` (Docker), then `whatsapp-bridge/store`, then `store/`.
 
-**Fix:** Start the bridge first. If the path is still wrong, point the MCP server at the store explicitly with `WA_STORE_PATH=/path/to/store`.
+**Solution:** Start the bridge first. If the path is still wrong, point the MCP server at the store explicitly with `WA_STORE_PATH=/path/to/store`.
 
-### `BridgeError: Failed to ...` on every tool call
+### Error: "BridgeError" on Every Tool Call
+
+**Symptom:** Every MCP tool call fails with `BridgeError: Failed to ...`.
 
 **Cause:** The MCP server can't reach the bridge, or the bridge rejected the request.
 
-**Fix:**
+**Solution:**
 1. Check the bridge with `curl -s http://127.0.0.1:8180/api/health`.
 2. Check that `BRIDGE_HOST` points at the bridge. In Docker it's `whatsapp-bridge`; locally, use `localhost` and the right port.
-3. If the bridge is healthy, check the API key: see [API 401](#api-returns-401-unauthorized).
+3. If the bridge is healthy, check the API key: see [API 401](#error-401-unauthorized-from-the-api).
 
-### MCP server fails to start (missing module)
+### MCP Server Fails to Start (Missing Module)
 
 See [MCP server fails to start](../README.md#mcp-server-fails-to-start-missing-module) in the README: run `make sync-venv`.
 
 ---
 
-## Operational issues
+## Operational Issues
 
-### Container keeps restarting
+### Container Keeps Restarting
 
 Find the reason in the last log lines before each restart:
 
@@ -335,22 +346,22 @@ docker inspect -f 'restarts={{.RestartCount}} oom={{.State.OOMKilled}} exit={{.S
 
 | Last log line / state | Cause | Go to |
 |---|---|---|
-| `✗ Stream replaced ...` | Two bridges on one session | [Stream replaced](#stream-replaced) |
-| `WATCHDOG: disconnected for ...` | Couldn't reconnect within 3 minutes | [Connection errors](#connection-errors) |
-| `AutoReconnect: 30 consecutive failures` | Reconnect circuit breaker | [AutoReconnect](#autoreconnect-30-consecutive-failures-giving-up) |
+| `✗ Stream replaced ...` | Two bridges on one session | [Stream Replaced](#error-stream-replaced) |
+| `WATCHDOG: disconnected for ...` | Couldn't reconnect within 3 minutes | [Connection Errors](#connection-errors) |
+| `AutoReconnect: 30 consecutive failures` | Reconnect circuit breaker | [AutoReconnect](#error-autoreconnect-30-consecutive-failures-giving-up) |
 | `SECURITY: API_KEY environment variable is required` | `API_KEY` missing | Set it in `.env` (see `.env.example`) |
-| `Failed to initialize message store` | `store/` not writable or corrupted | [Database errors](#database-errors) |
-| `oom=true` | Hit the memory limit | [High memory usage](#high-memory-usage--oom-killed) |
+| `Failed to initialize message store` | `store/` not writable or corrupted | [Database Errors](#database-errors) |
+| `oom=true` | Hit the memory limit | [High Memory Usage](#high-memory-usage--oom-killed) |
 
 If `docker-compose up` itself fails with `API_KEY is required - see .env.example`, no container was started: create `.env` from `.env.example` and set `API_KEY`.
 
-### High memory usage / OOM killed
+### High Memory Usage / OOM Killed
 
 **Symptom:** `docker inspect` shows `OOMKilled=true`, or the bridge restarts during the first history sync.
 
 **Cause:** `docker-compose.yaml` limits the bridge to **256 MB**. The first history sync after pairing can be large: by default it covers up to 365 days and 5000 MB (`HISTORY_SYNC_DAYS_LIMIT`, `HISTORY_SYNC_SIZE_MB`).
 
-**Fix:** Do either of these:
+**Solution:** Do either of these:
 - **Before pairing**, request less history, for example `HISTORY_SYNC_DAYS_LIMIT=90` and `HISTORY_SYNC_SIZE_MB=1000`. These settings only take effect when a new device is linked.
 - Raise the limit under `deploy.resources.limits.memory` for `whatsapp-bridge`, for example to `512M`.
 
@@ -358,4 +369,10 @@ If `docker-compose up` itself fails with `API_KEY is required - see .env.example
 
 ---
 
-Found an error that isn't listed here? Please [open an issue](https://github.com/FelixIsaac/whatsapp-mcp-extended/issues) with the log lines, your OS and your Docker version, or send a PR adding it to this runbook.
+## Questions?
+
+Found an error that isn't listed here? [Open an issue](https://github.com/FelixIsaac/whatsapp-mcp-extended/issues) with the log lines, your OS and your Docker version, or send a PR adding it to this guide. Recent bridge logs are the most useful thing to include:
+
+```bash
+docker-compose logs whatsapp-bridge --tail=50
+```
