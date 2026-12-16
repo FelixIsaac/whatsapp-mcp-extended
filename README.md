@@ -301,6 +301,8 @@ You can also configure a webhook to receive `logged_out` events so you're alerte
 
 ## Troubleshooting
 
+The most common problems are below. For a full error-by-error guide (connection, pairing, sending, database, MCP and container issues), see the [Troubleshooting Runbook](docs/TROUBLESHOOTING.md).
+
 ### Bridge needs re-pairing after restart
 
 The bridge stores credentials in `store/whatsapp.db`. If that file exists but the bridge still shows QR, WhatsApp revoked the session server-side (check your phone → Settings → Linked Devices). Re-pair using `make pair PHONE=+60...` or open `http://127.0.0.1:8090`.
