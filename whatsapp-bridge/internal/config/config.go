@@ -34,6 +34,10 @@ type Config struct {
 	// Safety gate: comma-separated list of allowed JIDs/phone numbers (WHATSAPP_ALLOWLIST_JIDS)
 	// If set, outgoing message sends to JIDs/numbers outside this allowlist are rejected.
 	AllowlistJIDs []string
+
+	// TRUSTED_PROXIES: comma-separated IPs/CIDRs of reverse proxies whose X-Forwarded-For
+	// header is honoured for rate limiting and audit logs. Empty (default) = never trusted.
+	TrustedProxies string
 }
 
 // NewConfig creates a new configuration with default values
@@ -131,6 +135,8 @@ func NewConfig() *Config {
 			}
 		}
 	}
+
+	cfg.TrustedProxies = strings.TrimSpace(os.Getenv("TRUSTED_PROXIES"))
 
 	return cfg
 }
