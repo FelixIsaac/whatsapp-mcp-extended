@@ -5,24 +5,24 @@ description = "Curated WhatsApp MCP server for chat search, messaging, media, gr
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "httpx>=0.28.1",
+    "httpx>=0.29.0",
     "mcp[cli]>=1.23.0",
-    "requests>=2.33.0",
-    "python-dotenv>=1.2.2",
-    "pygments>=2.20.0",
-    "starlette>=1.3.1",
-    "uvicorn>=0.23.2",
+    "requests>=2.34.2",
+    "python-dotenv>=1.2.4",
+    "pygments>=2.21.0",
+    "starlette>=1.10.0",
+    "uvicorn>=0.56.0",
     "urllib3>=2.8.0",
     "h11>=0.16.0",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "ruff>=0.8.0",
-    "mypy>=1.13.0",
-    "pytest>=9.0.3",
+    "ruff>=0.17.7",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
     "pytest-cov>=4.0",
-    "pytest-asyncio>=0.24.0",
+    "pytest-asyncio>=1.5.0",
 ]
 
 [tool.pytest.ini_options]
@@ -46,7 +46,7 @@ check_untyped_defs = true
 
 [dependency-groups]
 dev = [
-    "pytest>=9.0.3",
-    "pytest-asyncio>=1.3.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "pytest-cov>=7.1.0",
 ]
