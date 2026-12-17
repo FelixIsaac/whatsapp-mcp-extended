@@ -1,58 +1,81 @@
-# Weekly grouped updates. whatsmeow is untagged (pseudo-versions), which
-# Dependabot cannot bump; .github/workflows/whatsmeow-update.yml handles it.
-# Major version bumps are ignored (security updates still arrive); do those by hand.
+# Dependabot policy (2026-12-17):
+# - Version updates wait out a cooldown so a freshly published (possibly
+#   compromised) release is never pulled in on day one; majors are ignored.
+# - Security updates have no cooldown and go to the minimum patched version,
+#   grouped into one PR per ecosystem.
 version: 2
 updates:
-  - package-ecosystem: "gomod"
-    directory: "/whatsapp-bridge"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 3
-    cooldown:
-      default-days: 5
-    ignore:
-      - dependency-name: "go.mau.fi/whatsmeow"
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-    groups:
-      go-minor-and-patch:
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-
-  - package-ecosystem: "uv"
-    directory: "/whatsapp-mcp-server"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 3
-    cooldown:
-      default-days: 5
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-    groups:
-      python-minor-and-patch:
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-
-  - package-ecosystem: "npm"
-    directory: "/whatsapp-web-ui"
-    schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 3
-    cooldown:
-      default-days: 5
-    ignore:
-      - dependency-name: "*"
-        update-types: ["version-update:semver-major"]
-    groups:
-      npm-minor-and-patch:
-        patterns: ["*"]
-        update-types: ["minor", "patch"]
-
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "monthly"
     open-pull-requests-limit: 2
     cooldown:
-      default-days: 5
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: "gomod"
+    directory: "/whatsapp-bridge"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+      semver-patch-days: 5
+      semver-minor-days: 7
+      semver-major-days: 30
+    ignore:
+      - dependency-name: "go.mau.fi/whatsmeow"
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "npm"
+    directory: "/whatsapp-web-ui"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+      semver-patch-days: 5
+      semver-minor-days: 7
+      semver-major-days: 30
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+  - package-ecosystem: "uv"
+    directory: "/whatsapp-mcp-server"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+      semver-patch-days: 5
+      semver-minor-days: 7
+      semver-major-days: 30
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
+      minor-and-patch:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
