@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
     "httpx>=0.29.0",
-    "mcp[cli]>=1.23.0",
+    "mcp[cli]>=1.30.0",
     "requests>=2.34.2",
     "python-dotenv>=1.2.4",
     "pygments>=2.21.0",

@@ -1421,7 +1421,7 @@ dev = [
 requires-dist = [
     { name = "h11", specifier = ">=0.16.0" },
     { name = "httpx", specifier = ">=0.29.0" },
-    { name = "mcp", extras = ["cli"], specifier = ">=1.23.0" },
+    { name = "mcp", extras = ["cli"], specifier = ">=1.30.0" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=2.4.1" },
     { name = "pygments", specifier = ">=2.21.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.2.0" },
