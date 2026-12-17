@@ -816,13 +816,21 @@ def extend_allowed_hosts(settings: Any, value: str) -> list[str]:
     DNS-rebinding protection with a localhost-only Host allowlist. Changing
     settings.host afterwards does not widen it, so clients that reach the server
     by another name (e.g. a Docker service name like "whatsapp_mcp:8081") get
-    421 Misdirected Request. Returns the hosts that were added.
+    421 Misdirected Request.
+
+    Each value uses the SDK's Host format: "name" (no port, e.g. behind a reverse
+    proxy on 80/443), "name:port", or "name:*" for any port. The matching
+    http:// and https:// origins are allowed too, so clients that send an Origin
+    header (browsers, browser-based inspectors) don't get 403 Invalid Origin.
+    Returns the hosts that were added.
     """
     hosts = [h.strip() for h in value.split(",") if h.strip()]
-    if hosts and settings.transport_security is not None:
-        settings.transport_security.allowed_hosts.extend(hosts)
-        return hosts
-    return []
+    security = settings.transport_security
+    if not hosts or security is None:
+        return []
+    security.allowed_hosts.extend(hosts)
+    security.allowed_origins.extend(f"{scheme}://{h}" for h in hosts for scheme in ("http", "https"))
+    return hosts
 
 
 if __name__ == "__main__":

@@ -259,6 +259,14 @@ Environment variables for the bridge (set in `.env` or `docker-compose.yaml`):
 | `STORAGE_QUOTA_MB` | `10240` | Device storage quota |
 | `API_PORT` | `8080` | Bridge HTTP port (internal) |
 
+Environment variables for the MCP server:
+
+| Variable | Default | Description |
+|---|---|---|
+| `MCP_TRANSPORT` | `stdio` | `stdio`, `sse`, or `streamable-http` (Docker uses `streamable-http`) |
+| `HOST` / `PORT` | `0.0.0.0` / `8081` | Listen address for the network transports |
+| `MCP_ALLOWED_HOSTS` | *(unset)* | Extra `Host` header values accepted by the network transports, comma-separated. Only `localhost`, `127.0.0.1` and `[::1]` are accepted by default, so a client that reaches the server by another name (a Docker service name, an MCP aggregator, a reverse proxy) gets `421 Misdirected Request`. Each entry is `name` (no port, e.g. behind a proxy on 80/443), `name:port`, or `name:*` for any port. The matching `http://` and `https://` origins are allowed too. Example: `whatsapp-mcp:8081,mcp.example.com` |
+
 ## Quick Commands
 
 After running `setup.ps1` once, use the Makefile for day-to-day operations:
