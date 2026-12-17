@@ -2,7 +2,7 @@ httpx>=0.29.0
 # Capped below 2.0: it removes mcp.server.fastmcp, which main.py imports.
 # Without the cap a fresh build picks up 2.0 and the server dies on import
 # with ModuleNotFoundError.
-mcp[cli]>=1.23.0,<2.0.0
+mcp[cli]>=1.30.0,<2.0.0
 requests>=2.34.2
 starlette>=1.10.0
 uvicorn>=0.56.0
