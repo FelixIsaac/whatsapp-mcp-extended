@@ -1,0 +1,179 @@
+name: whatsmeow auto-update
+
+# Keeps go.mau.fi/whatsmeow on upstream main. whatsmeow publishes no tags, so
+# Dependabot cannot do this (dependabot/dependabot-core#2028).
+# Green bump -> one PR, auto-merged when repo variable WHATSMEOW_AUTOMERGE=true.
+# Red bump -> one "help wanted" tracking issue with the compile/test errors.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'   # daily, 03:17 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: whatsmeow-update
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  GO_VERSION: '1.27.x'
+  BRANCH: deps/whatsmeow-main
+
+jobs:
+  # Builds and tests upstream code with a read-only token.
+  bump:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.bump.outputs.changed }}
+      ok: ${{ steps.verify.outputs.ok }}
+      old: ${{ steps.bump.outputs.old }}
+      new: ${{ steps.bump.outputs.new }}
+      log: ${{ steps.verify.outputs.log }}
+    defaults:
+      run:
+        working-directory: whatsapp-bridge
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache-dependency-path: whatsapp-bridge/go.sum
+      - id: bump
+        run: |
+          old=$(go list -m -f '{{.Version}}' go.mau.fi/whatsmeow)
+          go get go.mau.fi/whatsmeow@main
+          go mod tidy
+          new=$(go list -m -f '{{.Version}}' go.mau.fi/whatsmeow)
+          {
+            echo "old=$old"
+            echo "new=$new"
+            if git diff --quiet -- go.mod go.sum; then echo changed=false; else echo changed=true; fi
+          } >> "$GITHUB_OUTPUT"
+      - id: verify
+        if: steps.bump.outputs.changed == 'true'
+        run: |
+          if { go build ./... && go vet ./... && go test -race ./...; } > ../verify.log 2>&1; then
+            echo ok=true >> "$GITHUB_OUTPUT"
+          else
+            echo ok=false >> "$GITHUB_OUTPUT"
+          fi
+          cat ../verify.log
+          d="EOF_$(openssl rand -hex 8)"
+          { echo "log<<$d"; tail -c 6000 ../verify.log; echo; echo "$d"; } >> "$GITHUB_OUTPUT"
+
+  # Green: open or update one PR. Only runs go get / go mod tidy here,
+  # so upstream code never executes while a write token is present.
+  pr:
+    needs: bump
+    if: needs.bump.outputs.changed == 'true' && needs.bump.outputs.ok == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache-dependency-path: whatsapp-bridge/go.sum
+      - name: Re-apply the exact tested version
+        working-directory: whatsapp-bridge
+        env:
+          NEW: ${{ needs.bump.outputs.new }}
+        run: |
+          go get "go.mau.fi/whatsmeow@$NEW"
+          go mod tidy
+      - id: cpr
+        uses: peter-evans/create-pull-request@v8
+        with:
+          branch: ${{ env.BRANCH }}
+          delete-branch: true
+          add-paths: |
+            whatsapp-bridge/go.mod
+            whatsapp-bridge/go.sum
+          commit-message: 'build(deps): bump whatsmeow to ${{ needs.bump.outputs.new }}'
+          title: 'build(deps): bump whatsmeow to upstream main'
+          labels: dependencies, go
+          body: |
+            Automated bump of `go.mau.fi/whatsmeow`:
+            `${{ needs.bump.outputs.old }}` -> `${{ needs.bump.outputs.new }}`.
+
+            `go build`, `go vet` and `go test -race` passed in
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.
+            Normal CI does not re-run on this PR because it was opened with GITHUB_TOKEN.
+      - name: Auto-merge (opt-in, repo variable WHATSMEOW_AUTOMERGE=true)
+        if: vars.WHATSMEOW_AUTOMERGE == 'true' && steps.cpr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.cpr.outputs.pull-request-number }}
+        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --squash --delete-branch
+      - name: Close the tracking issue, if any
+        uses: actions/github-script@v9
+        env:
+          NEW: ${{ needs.bump.outputs.new }}
+        with:
+          script: |
+            const marker = '<!-- whatsmeow-auto-update -->';
+            const {owner, repo} = context.repo;
+            const open = await github.paginate(github.rest.issues.listForRepo,
+              {owner, repo, state: 'open', labels: 'help wanted', per_page: 100});
+            for (const i of open.filter(i => !i.pull_request && (i.body || '').includes(marker))) {
+              await github.rest.issues.createComment({owner, repo, issue_number: i.number,
+                body: `Fixed: whatsmeow \`${process.env.NEW}\` builds and passes tests again.`});
+              await github.rest.issues.update({owner, repo, issue_number: i.number, state: 'closed'});
+            }
+
+  # Red: open or update a single "help wanted" issue. Never touches main.
+  report-failure:
+    needs: bump
+    if: needs.bump.outputs.changed == 'true' && needs.bump.outputs.ok != 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@v9
+        env:
+          OLD: ${{ needs.bump.outputs.old }}
+          NEW: ${{ needs.bump.outputs.new }}
+          LOG: ${{ needs.bump.outputs.log }}
+        with:
+          script: |
+            const marker = '<!-- whatsmeow-auto-update -->';
+            const label = 'help wanted';
+            const {owner, repo} = context.repo;
+            const {OLD, NEW, LOG} = process.env;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const body = [
+              marker,
+              `Bumping \`go.mau.fi/whatsmeow\` from \`${OLD}\` to upstream main \`${NEW}\` breaks \`whatsapp-bridge\`.`,
+              '',
+              'Upstream probably changed an API. To help: in `whatsapp-bridge/` run',
+              '`go get go.mau.fi/whatsmeow@main && go mod tidy && go build ./... && go test ./...`,',
+              'fix the errors below, and open a PR. This issue closes itself once a bump builds again.',
+              '',
+              `Latest failing run: ${runUrl}`,
+              '',
+              '~~~text',
+              LOG,
+              '~~~',
+            ].join('\n');
+            const open = await github.paginate(github.rest.issues.listForRepo,
+              {owner, repo, state: 'open', labels: label, per_page: 100});
+            const existing = open.find(i => !i.pull_request && (i.body || '').includes(marker));
+            if (!existing) {
+              await github.rest.issues.create({owner, repo, body,
+                title: 'whatsmeow auto-update: upstream main breaks the bridge build',
+                labels: [label, 'go', 'dependencies']});
+            } else if (!(existing.body || '').includes(NEW)) {
+              await github.rest.issues.update({owner, repo, issue_number: existing.number, body});
+              await github.rest.issues.createComment({owner, repo, issue_number: existing.number,
+                body: `Still failing with \`${NEW}\`: ${runUrl}`});
+            }
