@@ -809,9 +809,34 @@ def resource_sync_status() -> str:
     return json.dumps(data)
 
 
+def extend_allowed_hosts(settings: Any, value: str) -> list[str]:
+    """Add comma-separated Host values to the transport-security allowlist.
+
+    FastMCP() is constructed with the default host 127.0.0.1, which enables
+    DNS-rebinding protection with a localhost-only Host allowlist. Changing
+    settings.host afterwards does not widen it, so clients that reach the server
+    by another name (e.g. a Docker service name like "whatsapp_mcp:8081") get
+    421 Misdirected Request.
+
+    Each value uses the SDK's Host format: "name" (no port, e.g. behind a reverse
+    proxy on 80/443), "name:port", or "name:*" for any port. The matching
+    http:// and https:// origins are allowed too, so clients that send an Origin
+    header (browsers, browser-based inspectors) don't get 403 Invalid Origin.
+    Returns the hosts that were added.
+    """
+    hosts = [h.strip() for h in value.split(",") if h.strip()]
+    security = settings.transport_security
+    if not hosts or security is None:
+        return []
+    security.allowed_hosts.extend(hosts)
+    security.allowed_origins.extend(f"{scheme}://{h}" for h in hosts for scheme in ("http", "https"))
+    return hosts
+
+
 if __name__ == "__main__":
     transport = cast(Literal["stdio", "sse", "streamable-http"], os.getenv("MCP_TRANSPORT", "stdio"))
     if transport in {"sse", "streamable-http"}:
         mcp.settings.host = os.getenv("HOST", "0.0.0.0")
         mcp.settings.port = int(os.getenv("PORT", "8081"))
+        extend_allowed_hosts(mcp.settings, os.getenv("MCP_ALLOWED_HOSTS", ""))
     mcp.run(transport=transport)
