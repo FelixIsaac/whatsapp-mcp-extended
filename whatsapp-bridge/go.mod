@@ -5,7 +5,7 @@ go 1.26.0
 require (
 	github.com/mattn/go-sqlite3 v1.14.55
 	github.com/mdp/qrterminal v1.0.1
-	go.mau.fi/whatsmeow v0.0.0-20261216173742-6986d8707c02
+	go.mau.fi/whatsmeow v0.0.0-20261221172530-a05cc9d48b9a
 	golang.org/x/crypto v0.62.0
 	google.golang.org/protobuf v1.36.12
 )
