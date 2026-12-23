@@ -5,8 +5,8 @@ httpx>=0.29.0
 mcp[cli]>=1.30.0,<2.0.0
 requests>=2.34.2
 starlette>=1.10.0
-uvicorn>=0.56.0
-urllib3>=2.8.0
+uvicorn>=0.57.0
+urllib3>=2.8.1
 h11>=0.16.0
-gradio==6.33.0
+gradio==6.33.1
 gradio_client==2.7.2
