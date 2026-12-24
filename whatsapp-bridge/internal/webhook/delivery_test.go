@@ -71,11 +71,11 @@ func TestSendHTTPRequestSignatures(t *testing.T) {
 	payload := []byte(`{"event_type":"message_received","message":{"content":"hello"}}`)
 
 	tests := []struct {
-		name        string
-		scheme      string
-		secret      string
-		wantV1      bool
-		wantV2      bool
+		name   string
+		scheme string
+		secret string
+		wantV1 bool
+		wantV2 bool
 	}{
 		{"both (default)", SignatureSchemeBoth, testSecret, true, true},
 		{"v1 only (legacy opt-out)", SignatureSchemeV1, testSecret, true, false},

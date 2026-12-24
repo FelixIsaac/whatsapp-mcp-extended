@@ -51,8 +51,8 @@ type DeliveryService struct {
 // NewDeliveryService creates a new delivery service
 func NewDeliveryService(messageStore *database.MessageStore, logger waLog.Logger) *DeliveryService {
 	return &DeliveryService{
-		messageStore:    messageStore,
-		logger:          logger,
+		messageStore: messageStore,
+		logger:       logger,
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
