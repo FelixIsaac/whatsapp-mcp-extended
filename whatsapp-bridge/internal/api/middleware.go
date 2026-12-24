@@ -11,22 +11,100 @@ import (
 	"whatsapp-bridge/internal/security"
 )
 
-// Rate limiter state
+// API key settings, set once at startup by ConfigureAuth. The zero value
+// (no key, auth not disabled) rejects every request: authentication fails closed.
 var (
-	rateLimitMu     sync.Mutex
-	requestCounts   = make(map[string]int)
-	requestWindows  = make(map[string]time.Time)
-	rateLimit       = 100 // requests per window
-	rateLimitWindow = time.Minute
+	authMu       sync.RWMutex
+	authAPIKey   string
+	authDisabled bool
 )
+
+// AuthDisabledFromEnv reports whether DISABLE_AUTH_CHECK explicitly turns API
+// authentication off ("true" or "1"). It is the only way to run without a key.
+func AuthDisabledFromEnv() bool {
+	v := os.Getenv("DISABLE_AUTH_CHECK")
+	return v == "true" || v == "1"
+}
+
+// ConfigureAuth sets the API key that AuthMiddleware checks. It is called once
+// at startup. With disabled=true every request is let through; otherwise an
+// empty apiKey makes AuthMiddleware reject every request.
+func ConfigureAuth(apiKey string, disabled bool) {
+	authMu.Lock()
+	authAPIKey = apiKey
+	authDisabled = disabled
+	authMu.Unlock()
+}
+
+// rateLimiter counts requests per client key in fixed windows. Entries whose
+// window has expired are swept at most once per window, so the maps only hold
+// clients seen in roughly the last two windows instead of growing without bound.
+type rateLimiter struct {
+	mu        sync.Mutex
+	limit     int
+	window    time.Duration
+	counts    map[string]int
+	windows   map[string]time.Time
+	lastSweep time.Time
+}
+
+// newRateLimiter returns a limiter that allows limit requests per key per window.
+func newRateLimiter(limit int, window time.Duration) *rateLimiter {
+	return &rateLimiter{
+		limit:   limit,
+		window:  window,
+		counts:  make(map[string]int),
+		windows: make(map[string]time.Time),
+	}
+}
+
+// allow records a request for key at time now and reports whether it is within the limit.
+func (l *rateLimiter) allow(key string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if now.Sub(l.lastSweep) > l.window {
+		l.sweepLocked(now)
+		l.lastSweep = now
+	}
+
+	// Start a new window if this key has none or its window expired
+	if start, exists := l.windows[key]; !exists || now.Sub(start) > l.window {
+		l.windows[key] = now
+		l.counts[key] = 0
+	}
+
+	l.counts[key]++
+	return l.counts[key] <= l.limit
+}
+
+// sweepLocked removes every key whose window has expired. l.mu must be held.
+func (l *rateLimiter) sweepLocked(now time.Time) {
+	for key, start := range l.windows {
+		if now.Sub(start) > l.window {
+			delete(l.windows, key)
+			delete(l.counts, key)
+		}
+	}
+}
+
+// size returns the number of keys currently tracked.
+func (l *rateLimiter) size() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.windows)
+}
+
+// apiRateLimiter allows 100 requests per minute per client.
+var apiRateLimiter = newRateLimiter(100, time.Minute)
 
 // getAllowedOrigins returns the list of allowed CORS origins
 func getAllowedOrigins() map[string]bool {
 	origins := map[string]bool{
-		"http://localhost:8089":   true, // Webhook UI (localhost)
-		"http://localhost:8090":   true, // Pairing UI (localhost)
-		"http://127.0.0.1:8089":  true, // Webhook UI (IP — browsers use IP when accessed via 127.0.0.1)
-		"http://127.0.0.1:8090":  true, // Pairing UI (IP)
+		"http://localhost:8089": true, // Webhook UI (localhost)
+		"http://localhost:8090": true, // Pairing UI (localhost)
+		"http://127.0.0.1:8089": true, // Webhook UI (IP — browsers use IP when accessed via 127.0.0.1)
+		"http://127.0.0.1:8090": true, // Pairing UI (IP)
 	}
 
 	// Allow additional origins from env var (comma-separated)
@@ -39,26 +117,26 @@ func getAllowedOrigins() map[string]bool {
 	return origins
 }
 
-// AuthMiddleware validates API key authentication using constant-time comparison
+// AuthMiddleware validates API key authentication using constant-time comparison.
+// It fails closed: when no API key is configured, every request is rejected with
+// 503 unless authentication was explicitly disabled with DISABLE_AUTH_CHECK.
 func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if os.Getenv("DISABLE_AUTH_CHECK") == "true" || os.Getenv("DISABLE_AUTH_CHECK") == "1" {
+		authMu.RLock()
+		expectedKey, disabled := authAPIKey, authDisabled
+		authMu.RUnlock()
+
+		if disabled {
 			next(w, r)
 			return
 		}
 
-		expectedKey := os.Getenv("API_KEY")
+		ip := clientIP(r)
 
-		// Skip auth if no API_KEY is configured (dev mode)
 		if expectedKey == "" {
-			next(w, r)
+			security.LogAuthFailure(ip, r.Header.Get("User-Agent"), "API_KEY not configured")
+			http.Error(w, "API authentication is not configured", http.StatusServiceUnavailable)
 			return
-		}
-
-		// Get client IP
-		ip := r.RemoteAddr
-		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-			ip = strings.Split(forwarded, ",")[0]
 		}
 
 		// Check X-API-Key header using constant-time comparison to prevent timing attacks
@@ -74,29 +152,13 @@ func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-// RateLimitMiddleware limits requests per IP address
+// RateLimitMiddleware limits requests per client (see clientIP for how the
+// client is identified; X-Forwarded-For only counts from trusted proxies).
 func RateLimitMiddleware(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// Get client IP
-		ip := r.RemoteAddr
-		if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-			ip = strings.Split(forwarded, ",")[0]
-		}
+		ip := clientIP(r)
 
-		rateLimitMu.Lock()
-		now := time.Now()
-
-		// Reset window if expired
-		if window, exists := requestWindows[ip]; !exists || now.Sub(window) > rateLimitWindow {
-			requestWindows[ip] = now
-			requestCounts[ip] = 0
-		}
-
-		requestCounts[ip]++
-		count := requestCounts[ip]
-		rateLimitMu.Unlock()
-
-		if count > rateLimit {
+		if !apiRateLimiter.allow(ip, time.Now()) {
 			security.LogRateLimitExceeded(ip)
 			w.Header().Set("Retry-After", "60")
 			http.Error(w, "Rate limit exceeded", http.StatusTooManyRequests)

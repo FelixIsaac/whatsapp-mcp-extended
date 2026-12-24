@@ -14,6 +14,18 @@ This guide covers how to run database migrations safely for existing WhatsApp MC
 
 ---
 
+## Upgrade Notes
+
+No database migration is needed for these, but behaviour changed.
+
+### API authentication and rate limiting
+
+- The rate limit (100 requests/minute) now counts per client IP address. Before, each new connection got its own allowance, so a busy script or agent can now see `429 Rate limit exceeded`.
+- `X-Forwarded-For` is ignored unless the request comes from an address in `TRUSTED_PROXIES`. If you run a reverse proxy in front of the bridge, set it, or all clients behind the proxy share one limit.
+- The bridge never serves authenticated endpoints without a key: if none is configured they return `503`. `DISABLE_AUTH_CHECK=true` (or `1`) is still the only opt-out.
+
+---
+
 ## Before You Start
 
 ### Backup Your Database

@@ -92,21 +92,33 @@ func main() {
 	logger := waLog.Stdout("Client", "INFO", true)
 	logger.Infof("Starting WhatsApp client...")
 
-	// Security: Require API_KEY in production
+	// Security: read the API key once and require it unless auth is explicitly disabled
 	apiKey := os.Getenv("API_KEY")
-	if apiKey == "" {
-		if os.Getenv("DISABLE_AUTH_CHECK") != "true" {
-			logger.Errorf("SECURITY: API_KEY environment variable is required")
-			logger.Errorf("Set API_KEY or DISABLE_AUTH_CHECK=true for development")
-			os.Exit(1)
-		}
-		logger.Warnf("WARNING: Running without API authentication (DISABLE_AUTH_CHECK=true)")
-	} else {
+	authDisabled := api.AuthDisabledFromEnv()
+	switch {
+	case authDisabled:
+		logger.Warnf("SECURITY WARNING: API authentication is DISABLED (DISABLE_AUTH_CHECK=true)")
+		logger.Warnf("SECURITY WARNING: any process that can reach the bridge API can read and send messages. Never use this in production")
+	case apiKey == "":
+		logger.Errorf("SECURITY: API_KEY environment variable is required")
+		logger.Errorf("Set API_KEY or DISABLE_AUTH_CHECK=true for development")
+		os.Exit(1)
+	default:
 		logger.Infof("API authentication enabled")
 	}
+	api.ConfigureAuth(apiKey, authDisabled)
 
 	// Load configuration
 	cfg := config.NewConfig()
+
+	// Security: only honour X-Forwarded-For from explicitly trusted reverse proxies
+	if err := api.ConfigureTrustedProxies(cfg.TrustedProxies); err != nil {
+		logger.Errorf("SECURITY: %v", err)
+		os.Exit(1)
+	}
+	if cfg.TrustedProxies != "" {
+		logger.Infof("Trusting X-Forwarded-For only from proxies: %s", cfg.TrustedProxies)
+	}
 
 	// Initialize database
 	messageStore, err := database.NewMessageStore()

@@ -258,6 +258,7 @@ Environment variables for the bridge (set in `.env` or `docker-compose.yaml`):
 | `HISTORY_SYNC_SIZE_MB` | `5000` | Max history sync size |
 | `STORAGE_QUOTA_MB` | `10240` | Device storage quota |
 | `API_PORT` | `8080` | Bridge HTTP port (internal) |
+| `TRUSTED_PROXIES` | *(empty)* | Comma-separated IPs/CIDRs of your own reverse proxies. Only requests from these peers have their `X-Forwarded-For` header used for rate limiting and audit logs. Leave empty unless the bridge sits behind a reverse proxy |
 
 Environment variables for the MCP server:
 

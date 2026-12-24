@@ -35,7 +35,8 @@ All tools return structured dictionaries:
 
 ### API Authentication
 **Required in production.** Set `API_KEY` env var - bridge fails to start if unset.
-- Dev mode: `DISABLE_AUTH_CHECK=true` to skip
+- Dev mode: `DISABLE_AUTH_CHECK=true` (or `1`) to skip - the only opt-out, logged as a security warning at startup
+- Fails closed: the key is read once at startup; if no key is configured, authenticated endpoints return 503
 - Generate: `openssl rand -hex 32`
 - Uses constant-time comparison
 
@@ -46,7 +47,9 @@ Private IPs blocked by default (10.x, 172.16.x, 192.168.x, 127.x, 169.254.x). Se
 Must be within `/app/media`, `/app/store`, or `/tmp`. Set `DISABLE_PATH_CHECK=true` for development.
 
 ### Rate Limiting
-100 requests/minute per IP on bridge API.
+100 requests/minute per client on bridge API. Expired entries are swept every window, so memory stays bounded.
+- Client = the direct peer's IP address (the port is ignored). `X-Forwarded-For` is ignored by default, so callers cannot pick their own bucket.
+- Behind your own reverse proxy: set `TRUSTED_PROXIES` (comma-separated IPs/CIDRs). For requests from those peers, the right-most `X-Forwarded-For` hop that is not itself a trusted proxy is used. The same address is used in audit logs.
 
 ### CORS
 Allowed origins: `localhost:8089`, `localhost:8082`. Configurable in `middleware.go`.
