@@ -22,6 +22,8 @@ services:
       - TZ=UTC
       - API_KEY=${API_KEY:?API_KEY is required - see .env.example}
       - DISABLE_AUTH_CHECK=${DISABLE_AUTH_CHECK:-false}
+      - MEDIA_MAX_DOWNLOAD_MB=${MEDIA_MAX_DOWNLOAD_MB:-}
+      - MEDIA_RETENTION_DAYS=${MEDIA_RETENTION_DAYS:-}
       - API_BIND_HOST=0.0.0.0  # Docker: accept from internal network; external port is already bound to 127.0.0.1:8180
       - WEBHOOK_SIGNATURE_SCHEME=${WEBHOOK_SIGNATURE_SCHEME:-both}
     healthcheck:

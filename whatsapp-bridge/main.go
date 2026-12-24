@@ -135,6 +135,8 @@ func main() {
 		os.Exit(1)
 	}
 
+	client.StartMediaRetention()
+
 	// Initialize webhook manager
 	webhookManager := webhook.NewManager(messageStore, logger)
 	err = webhookManager.LoadWebhookConfigs()
