@@ -58,18 +58,12 @@ make status
 
 **Cause:** WhatsApp rejects clients whose protocol version is too old. The version comes from the `whatsmeow` dependency, and WhatsApp raises the minimum every few months, so a bridge that worked last month can suddenly start failing.
 
-**Solution:** Update whatsmeow and rebuild:
+**Solution:** Update to the latest version of this project, which keeps whatsmeow current, and rebuild:
 
 ```bash
-cd whatsapp-bridge
-go get -u go.mau.fi/whatsmeow@latest
-go mod tidy
-cd ..
-docker-compose build whatsapp-bridge
-docker-compose up -d whatsapp-bridge
+git pull
+docker-compose up -d --build whatsapp-bridge
 ```
-
-If the build then fails with `not enough arguments in call to ...`, the new whatsmeow version changed a function signature (recent versions added a `context.Context` first argument to many calls). Update the call sites the compiler lists, or wait for the fix to land on `main` and pull it.
 
 **Verify:** `docker-compose logs -f whatsapp-bridge` shows `✓ Connected to WhatsApp!`, or a QR code if the device isn't paired yet.
 
@@ -82,7 +76,7 @@ If the build then fails with `not enough arguments in call to ...`, the new what
 2. The network blocks or interrupts the connection (firewall, proxy, VPN, captive portal, or DNS failing inside the container). The compose file pins DNS to `8.8.8.8` / `8.8.4.4`, so a network that blocks public DNS also breaks the bridge.
 
 **Solution:**
-1. Update whatsmeow as described under [405](#error-client-outdated-405).
+1. Update to the latest version as described under [405](#error-client-outdated-405).
 2. Check that the container can reach WhatsApp:
    ```bash
    docker-compose exec whatsapp-bridge wget -qO /dev/null --timeout=10 https://web.whatsapp.com && echo reachable
@@ -136,12 +130,12 @@ If the build then fails with `not enough arguments in call to ...`, the new what
 **Solution:** Pair again:
 
 ```bash
-make pair PHONE=+<country code><number>   # 8-digit pairing code, no QR needed
+make pair PHONE=+<country code><number>   # 8-character pairing code, no QR needed
 # or open http://127.0.0.1:8090 and scan the QR code
 ```
 
 **Verify:** `/api/health` shows `needs_pairing: false` and `connected: true`.
-**Prevent:** Configure a webhook for the `logged_out` event so you hear about it immediately (see [WEBHOOK.md](./WEBHOOK.md)).
+**Prevent:** Configure a webhook for the `logged_out` event so you hear about it immediately (see [Session Reliability](../README.md#session-reliability)).
 
 ### Error: "Stream replaced"
 
@@ -173,7 +167,7 @@ Stop any locally running `go run` / `whatsapp-bridge` process too.
 | Cause | How to tell | Solution |
 |---|---|---|
 | Already paired | `/api/health` shows `needs_pairing: false` | Nothing to do: the session is reused from `store/whatsapp.db` |
-| Client outdated | `405` or `1006` in the logs | [Update whatsmeow](#error-client-outdated-405) |
+| Client outdated | `405` or `1006` in the logs | [Update to the latest version](#error-client-outdated-405): `git pull`, then `docker-compose up -d --build whatsapp-bridge` |
 | Terminal QR unreadable | The QR code wraps or looks distorted | Widen the terminal, use the web UI at `http://127.0.0.1:8090`, or use `make pair PHONE=...` |
 | Pairing attempt timed out | A pairing code expired (codes are valid for 160 s) | `make pair-reset`, then try again |
 
@@ -265,10 +259,14 @@ Both databases run in WAL mode, so `-wal` and `-shm` files next to them are norm
 **Cause:** The container user can't write to `store/`. The bridge runs as the non-root `appuser` (UID/GID 1000 by default). Its entrypoint tries to `chown` the store at startup, but that can fail on some hosts, for example rootless Docker, SELinux, or filesystems that ignore ownership.
 
 **Solution:**
-- **Linux:** build with your own UID/GID so the container user matches the folder's owner:
+- **Linux:** build with your own UID/GID so the container user matches the folder's owner. Put the numbers from `id -u` and `id -g` in `.env`, which Compose reads (`UID` is read-only in bash, so it can't be set on the command line):
   ```bash
-  UID=$(id -u) GID=$(id -g) docker-compose build whatsapp-bridge
-  docker-compose up -d whatsapp-bridge
+  # .env
+  UID=1001
+  GID=1001
+  ```
+  ```bash
+  docker-compose up -d --build whatsapp-bridge
   ```
 - **SELinux** (Fedora, RHEL): label the bind mount by changing the volume to `./store:/app/whatsapp-bridge/store:Z`.
 - Check the folder's owner and permissions with `ls -ln store/`.
