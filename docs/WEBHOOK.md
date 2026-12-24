@@ -154,13 +154,15 @@ When a message matches a webhook trigger, the following JSON payload is sent:
 ## Security
 
 ### HMAC Authentication
-If a `secret_token` is configured, each webhook request includes an `X-Webhook-Signature` header with an HMAC-SHA256 signature:
+
+If a `secret_token` is configured, webhook requests are signed. By default (`both`) two signatures are sent: the legacy body-only `X-Webhook-Signature` and the timestamped `X-Webhook-Timestamp` + `X-Webhook-Signature-V2`. Choose the scheme with the `WEBHOOK_SIGNATURE_SCHEME` environment variable on the bridge: `both` (default), `v1` (legacy header only) or `v2` (timestamped headers only).
+
+#### Legacy body-only signature (V1)
 
 ```
 X-Webhook-Signature: sha256=<hex-encoded-signature>
 ```
 
-To verify the signature:
 ```python
 import hmac
 import hashlib
@@ -170,6 +172,34 @@ def verify_signature(payload, signature, secret):
         secret.encode('utf-8'),
         payload,
         hashlib.sha256
+    ).hexdigest()
+    return hmac.compare_digest(signature, expected)
+```
+
+#### Timestamped signature (V2, replay-resistant)
+
+```
+X-Webhook-Timestamp: 1797614688
+X-Webhook-Signature-V2: <hex HMAC-SHA256(secret, "<timestamp>.<body>")>
+```
+
+`X-Webhook-Signature-V2` is the raw lowercase hex digest (no `sha256=` prefix) of
+`HMAC-SHA256(secret, f"{timestamp}.".encode() + raw_body)`. Reject requests whose timestamp is
+outside your allowed clock-skew window. Receivers that enforce replay protection (e.g. Hermes
+Agent's `--signature generic`) should use this scheme or Standard Webhooks/Svix.
+
+```python
+import hmac
+import hashlib
+import time
+
+def verify_signature_v2(payload, timestamp, signature, secret, max_skew=300):
+    if abs(time.time() - int(timestamp)) > max_skew:
+        return False
+    expected = hmac.new(
+        secret.encode('utf-8'),
+        timestamp.encode('ascii') + b'.' + payload,
+        hashlib.sha256,
     ).hexdigest()
     return hmac.compare_digest(signature, expected)
 ```

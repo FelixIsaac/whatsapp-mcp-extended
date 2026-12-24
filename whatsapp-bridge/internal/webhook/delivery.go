@@ -7,6 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"whatsapp-bridge/internal/database"
@@ -15,11 +18,34 @@ import (
 	waLog "go.mau.fi/whatsmeow/util/log"
 )
 
+// Webhook signature schemes. V1 is the legacy body-only HMAC in X-Webhook-Signature;
+// V2 adds X-Webhook-Timestamp and X-Webhook-Signature-V2 = hex HMAC-SHA256(secret, "<timestamp>.<body>").
+const (
+	SignatureSchemeV1   = "v1"
+	SignatureSchemeV2   = "v2"
+	SignatureSchemeBoth = "both"
+)
+
+// signatureSchemeFromEnv reads WEBHOOK_SIGNATURE_SCHEME. "both" (default) emits V1 and V2,
+// "v1" emits only the legacy header, "v2" emits only the timestamped headers.
+// Unknown or empty values fall back to "both".
+func signatureSchemeFromEnv() string {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("WEBHOOK_SIGNATURE_SCHEME"))) {
+	case SignatureSchemeV1:
+		return SignatureSchemeV1
+	case SignatureSchemeV2:
+		return SignatureSchemeV2
+	default:
+		return SignatureSchemeBoth
+	}
+}
+
 // DeliveryService handles webhook delivery with retry logic
 type DeliveryService struct {
-	messageStore *database.MessageStore
-	logger       waLog.Logger
-	httpClient   *http.Client
+	messageStore    *database.MessageStore
+	logger          waLog.Logger
+	httpClient      *http.Client
+	signatureScheme string
 }
 
 // NewDeliveryService creates a new delivery service
@@ -30,6 +56,7 @@ func NewDeliveryService(messageStore *database.MessageStore, logger waLog.Logger
 		httpClient: &http.Client{
 			Timeout: 30 * time.Second,
 		},
+		signatureScheme: signatureSchemeFromEnv(),
 	}
 }
 
@@ -102,10 +129,27 @@ func (ds *DeliveryService) sendHTTPRequest(config *types.WebhookConfig, payload 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "WhatsApp-Bridge-Webhook/1.0")
 
-	// Add HMAC signature if secret token is provided
+	// Add HMAC signature(s) if a secret token is provided.
 	if config.SecretToken != "" {
-		signature := ds.generateHMACSignature(payload, config.SecretToken)
-		req.Header.Set("X-Webhook-Signature", signature)
+		scheme := ds.signatureScheme
+		if scheme == "" {
+			scheme = SignatureSchemeBoth
+		}
+		if scheme != SignatureSchemeV2 {
+			// Legacy body-only signature (V1), kept for backward compatibility.
+			signature := ds.generateHMACSignature(payload, config.SecretToken)
+			req.Header.Set("X-Webhook-Signature", signature)
+		}
+		if scheme != SignatureSchemeV1 {
+			// Replay-resistant signature (V2): HMAC-SHA256("<timestamp>.<body>").
+			timestamp := strconv.FormatInt(time.Now().Unix(), 10)
+			macV2 := hmac.New(sha256.New, []byte(config.SecretToken))
+			macV2.Write([]byte(timestamp))
+			macV2.Write([]byte("."))
+			macV2.Write(payload)
+			req.Header.Set("X-Webhook-Timestamp", timestamp)
+			req.Header.Set("X-Webhook-Signature-V2", hex.EncodeToString(macV2.Sum(nil)))
+		}
 	}
 
 	// Send request
