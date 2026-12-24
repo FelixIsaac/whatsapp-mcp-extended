@@ -18,6 +18,9 @@ services:
       - "127.0.0.1:8180:8080"
     volumes:
       - ./store:/app/whatsapp-bridge/store
+      # The MCP server hands the bridge file paths, so both need the same files at the same paths
+      - ./store:/app/store
+      - outgoing:/tmp/whatsapp-outgoing
     environment:
       - TZ=UTC
       - API_KEY=${API_KEY:?API_KEY is required - see .env.example}
@@ -50,6 +53,7 @@ services:
       - "127.0.0.1:8081:8081"  # MCP server (localhost only)
     volumes:
       - ./store:/app/store
+      - outgoing:/tmp/whatsapp-outgoing
     environment:
       - TZ=UTC
       - DEBUG=true
@@ -96,6 +100,9 @@ services:
     restart: unless-stopped
     networks:
       - whatsapp_internal
+
+volumes:
+  outgoing:  # uploads staged by the MCP server for the bridge to send
 
 networks:
   whatsapp_internal:

@@ -47,6 +47,8 @@ WHATSAPP_API_BASE_URL = f"http://{BRIDGE_HOST}/api"
 # (whatsapp-bridge/internal/whatsapp/messages.go); /tmp is the only one of those
 # not tied to a particular deployment layout. Literal rather than
 # tempfile.gettempdir(), since the allowlist names that exact path.
+# Under Docker, docker-compose.yaml shares MEDIA_TEMP_DIR/whatsapp-outgoing
+# between this server and the bridge, so staged files must go in there.
 MEDIA_TEMP_DIR = "/tmp"
 
 
@@ -1090,6 +1092,7 @@ def send_file(
 
 def send_audio_message(recipient: str, media_path: str) -> dict[str, Any]:
     """Send an audio message via WhatsApp and return structured result with message_id."""
+    temp_path: str | None = None
     try:
         # Validate input
         if not recipient:
@@ -1103,7 +1106,11 @@ def send_audio_message(recipient: str, media_path: str) -> dict[str, Any]:
 
         if not media_path.endswith(".ogg"):
             try:
-                media_path = audio.convert_to_opus_ogg_temp(media_path)
+                # The bridge reads the converted file off disk, so it goes in the staging dir
+                media_dir = os.path.join(MEDIA_TEMP_DIR, "whatsapp-outgoing")
+                os.makedirs(media_dir, exist_ok=True)
+                temp_path = audio.convert_to_opus_ogg_temp(media_path, output_dir=media_dir)
+                media_path = temp_path
             except Exception as e:
                 return {
                     "success": False,
@@ -1134,6 +1141,13 @@ def send_audio_message(recipient: str, media_path: str) -> dict[str, Any]:
         return {"success": False, "error": f"Error parsing response: {response.text}"}
     except Exception as e:
         return {"success": False, "error": f"Unexpected error: {str(e)}"}
+    finally:
+        # The bridge has read the file by the time /send returns
+        if temp_path:
+            try:
+                os.remove(temp_path)
+            except OSError:
+                pass
 
 
 def download_media(message_id: str, chat_jid: str) -> str | None:

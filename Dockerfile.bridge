@@ -33,14 +33,14 @@ RUN groupadd -g ${GID} appuser && useradd -l -u ${UID} -g appuser appuser
 WORKDIR /app
 
 # Copy the GO exec from the previous stage and set up directories
-RUN mkdir -p /app/whatsapp-bridge /app/store /app/media
+RUN mkdir -p /app/whatsapp-bridge /app/store /app/media /tmp/whatsapp-outgoing
 COPY --from=builder /app/whatsapp-bridge/whatsapp-bridge /app/whatsapp-bridge/whatsapp-bridge
 
 # Create entrypoint script that fixes bind-mount permissions then drops to appuser
 RUN chmod +x /app/whatsapp-bridge/whatsapp-bridge \
-    && printf '#!/bin/bash\n# Fix bind-mount ownership (host UID may differ from container appuser)\nchown -R appuser:appuser /app/whatsapp-bridge/store 2>/dev/null || true\nchmod -R u+rw /app/whatsapp-bridge/store 2>/dev/null || true\ncd /app/whatsapp-bridge\nexec gosu appuser ./whatsapp-bridge\n' > /app/entrypoint-bridge.sh \
+    && printf '#!/bin/bash\n# Fix bind-mount ownership (host UID may differ from container appuser)\nchown -R appuser:appuser /app/whatsapp-bridge/store 2>/dev/null || true\nchown appuser:appuser /tmp/whatsapp-outgoing 2>/dev/null || true\nchmod -R u+rw /app/whatsapp-bridge/store 2>/dev/null || true\ncd /app/whatsapp-bridge\nexec gosu appuser ./whatsapp-bridge\n' > /app/entrypoint-bridge.sh \
     && chmod +x /app/entrypoint-bridge.sh \
-    && chown -R appuser:appuser /app
+    && chown -R appuser:appuser /app /tmp/whatsapp-outgoing
 
 # Expose port for WhatsApp Bridge API
 EXPOSE 8080
