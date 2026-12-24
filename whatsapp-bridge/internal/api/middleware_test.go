@@ -200,14 +200,14 @@ func TestClientIP(t *testing.T) {
 			name:       "no trusted proxies ignores spoofed header",
 			remoteAddr: "203.0.113.7:51000",
 			xff:        []string{"1.2.3.4"},
-			want:       "203.0.113.7:51000",
+			want:       "203.0.113.7",
 		},
 		{
 			name:       "untrusted peer ignores header",
 			trusted:    "10.0.0.0/8",
 			remoteAddr: "203.0.113.7:51000",
 			xff:        []string{"1.2.3.4"},
-			want:       "203.0.113.7:51000",
+			want:       "203.0.113.7",
 		},
 		{
 			name:       "trusted peer with one hop",
@@ -249,13 +249,13 @@ func TestClientIP(t *testing.T) {
 			trusted:    "10.0.0.1",
 			remoteAddr: "10.0.0.1:40000",
 			xff:        []string{"1.2.3.4, not-an-ip"},
-			want:       "10.0.0.1:40000",
+			want:       "10.0.0.1",
 		},
 		{
 			name:       "trusted peer without header uses peer",
 			trusted:    "10.0.0.1",
 			remoteAddr: "10.0.0.1:40000",
-			want:       "10.0.0.1:40000",
+			want:       "10.0.0.1",
 		},
 		{
 			name:       "IPv6 trusted peer",
@@ -294,7 +294,7 @@ func TestRateLimitSpoofedHeaderKeepsRemoteAddrBucket(t *testing.T) {
 
 	for i := 1; i <= 4; i++ {
 		req := httptest.NewRequest(http.MethodGet, "/api/chats", nil)
-		req.RemoteAddr = "203.0.113.7:51000"
+		req.RemoteAddr = fmt.Sprintf("203.0.113.7:%d", 51000+i)
 		req.Header.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", i))
 		rec := httptest.NewRecorder()
 		handler(rec, req)
@@ -309,7 +309,7 @@ func TestRateLimitSpoofedHeaderKeepsRemoteAddrBucket(t *testing.T) {
 	}
 
 	if n := limiter.size(); n != 1 {
-		t.Errorf("limiter tracks %d keys, want 1 (the RemoteAddr bucket)", n)
+		t.Errorf("limiter tracks %d keys, want 1 (the peer host bucket)", n)
 	}
 }
 

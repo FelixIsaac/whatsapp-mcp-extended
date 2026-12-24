@@ -70,15 +70,20 @@ func isTrustedProxy(ip net.IP) bool {
 	return false
 }
 
-// clientIP returns r.RemoteAddr, or, when the peer is a trusted proxy, the
+// clientIP returns the peer's host (without the port, so every connection from one
+// address shares a rate-limit bucket), or, when the peer is a trusted proxy, the
 // right-most X-Forwarded-For hop that is not itself a trusted proxy.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
 	}
-	if !isTrustedProxy(net.ParseIP(host)) {
-		return r.RemoteAddr
+	peer := net.ParseIP(host)
+	if peer != nil {
+		host = peer.String()
+	}
+	if !isTrustedProxy(peer) {
+		return host
 	}
 
 	var hops []string
@@ -90,13 +95,13 @@ func clientIP(r *http.Request) string {
 		}
 	}
 	if len(hops) == 0 {
-		return r.RemoteAddr
+		return host
 	}
 
 	for i := len(hops) - 1; i >= 0; i-- {
 		ip := net.ParseIP(hops[i])
 		if ip == nil {
-			return r.RemoteAddr
+			return host
 		}
 		if !isTrustedProxy(ip) {
 			return ip.String()

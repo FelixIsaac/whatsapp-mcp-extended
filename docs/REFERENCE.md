@@ -48,7 +48,7 @@ Must be within `/app/media`, `/app/store`, or `/tmp`. Set `DISABLE_PATH_CHECK=tr
 
 ### Rate Limiting
 100 requests/minute per client on bridge API. Expired entries are swept every window, so memory stays bounded.
-- Client = the direct peer (`RemoteAddr`). `X-Forwarded-For` is ignored by default, so callers cannot pick their own bucket.
+- Client = the direct peer's IP address (the port is ignored). `X-Forwarded-For` is ignored by default, so callers cannot pick their own bucket.
 - Behind your own reverse proxy: set `TRUSTED_PROXIES` (comma-separated IPs/CIDRs). For requests from those peers, the right-most `X-Forwarded-For` hop that is not itself a trusted proxy is used. The same address is used in audit logs.
 
 ### CORS
