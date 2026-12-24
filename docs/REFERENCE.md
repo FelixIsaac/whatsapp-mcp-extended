@@ -46,6 +46,8 @@ Private IPs blocked by default (10.x, 172.16.x, 192.168.x, 127.x, 169.254.x). Se
 ### Media Paths
 Must be within `/app/media`, `/app/store`, or `/tmp`. Set `DISABLE_PATH_CHECK=true` for development.
 
+The bridge reads `media_path` from its own filesystem. Under `docker-compose.yaml` it shares only `/app/store` and `/tmp/whatsapp-outgoing` with the MCP server, so a path passed to `send_file` or `send_audio_message` must be in one of those (or send the bytes with `file_content_base64`). Custom deployments that run the two in separate containers need the same shared paths.
+
 ### Rate Limiting
 100 requests/minute per client on bridge API. Expired entries are swept every window, so memory stays bounded.
 - Client = the direct peer's IP address (the port is ignored). `X-Forwarded-For` is ignored by default, so callers cannot pick their own bucket.

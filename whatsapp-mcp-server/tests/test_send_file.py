@@ -304,3 +304,22 @@ def test_cleanup_on_staging_failure(captured_send, monkeypatch, tmp_path, failur
     assert not staged[0].parent.exists()
     assert list((tmp_path / "whatsapp-outgoing").iterdir()) == []
     assert "media_path" not in captured_send
+
+
+def test_converted_audio_is_staged_where_the_bridge_can_read_it(captured_send, monkeypatch, tmp_path):
+    source = tmp_path / "note.mp3"
+    source.write_bytes(b"mp3")
+
+    def fake_convert(input_file, output_file, bitrate="32k", sample_rate=24000):
+        Path(output_file).write_bytes(b"OggS")
+        return output_file
+
+    monkeypatch.setattr(whatsapp.audio, "convert_to_opus_ogg", fake_convert)
+
+    result = whatsapp.send_audio_message(recipient="synthetic-recipient", media_path=str(source))
+
+    assert result["success"] is True
+    written = Path(captured_send["media_path"])
+    assert written.parent == Path(whatsapp.MEDIA_TEMP_DIR) / "whatsapp-outgoing"
+    assert captured_send["content"] == b"OggS"
+    assert not written.exists()

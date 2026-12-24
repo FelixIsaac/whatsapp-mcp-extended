@@ -28,10 +28,10 @@ RUN groupadd -g ${GID} appuser && useradd -l -u ${UID} -g appuser appuser
 WORKDIR /app
 COPY ./whatsapp-mcp-server /app/whatsapp-mcp-server
 
-RUN mkdir -p /app/store /app/media \
+RUN mkdir -p /app/store /app/media /tmp/whatsapp-outgoing \
     && printf '#!/bin/bash\ncd /app/whatsapp-mcp-server\nexec python main.py\n' > /app/entrypoint-mcp.sh \
     && chmod +x /app/entrypoint-mcp.sh \
-    && chown -R appuser:appuser /app
+    && chown -R appuser:appuser /app /tmp/whatsapp-outgoing
 
 USER appuser
 EXPOSE 8081
