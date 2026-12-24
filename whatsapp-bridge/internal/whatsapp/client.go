@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -116,6 +117,11 @@ func NewClientWithConfig(logger waLog.Logger, cfg *config.Config) (*Client, erro
 	client := whatsmeow.NewClient(deviceStore, logger)
 	if client == nil {
 		return nil, fmt.Errorf("failed to create WhatsApp client")
+	}
+
+	if cfg.MediaMaxDownloadMB > 0 {
+		client.SetMediaHTTPClient(&http.Client{Transport: limitTransport{http.DefaultTransport}})
+		logger.Infof("Media downloads capped at %d MB", cfg.MediaMaxDownloadMB)
 	}
 
 	antibanCfg := antiban.LoadConfig()

@@ -102,12 +102,16 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		SendJSONError(w, fmt.Sprintf("CDN returned HTTP %d", resp.StatusCode), http.StatusBadGateway)
 		return
 	}
-	enc, err := io.ReadAll(io.LimitReader(resp.Body, maxMediaBytes+1))
+	limit := int64(maxMediaBytes)
+	if userCap := s.client.MaxMediaDownloadBytes(); userCap > 0 && userCap+64 < limit {
+		limit = userCap + 64 // room for padding and MAC
+	}
+	enc, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		SendJSONError(w, "read failed: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	if int64(len(enc)) > maxMediaBytes {
+	if int64(len(enc)) > limit {
 		SendJSONError(w, "media exceeds size limit", http.StatusRequestEntityTooLarge)
 		return
 	}

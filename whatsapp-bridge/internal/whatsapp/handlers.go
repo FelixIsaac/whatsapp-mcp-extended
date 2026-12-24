@@ -376,6 +376,12 @@ func autoDownloadPath(chatJID, msgID, filename string) string {
 // autoDownloadMedia downloads and saves media to disk immediately after receiving a message,
 // before the WhatsApp CDN URL expires. Runs as a goroutine; all errors are logged and ignored.
 func (c *Client) autoDownloadMedia(msgID, chatJID, mediaType, filename, rawURL, directPath string, mediaKey, fileSHA256, fileEncSHA256 []byte, fileLength uint64) {
+	maxBytes := c.MaxMediaDownloadBytes()
+	if maxBytes > 0 && fileLength > uint64(maxBytes) {
+		c.logger.Infof("auto-download: skipping %s/%s: %d bytes is over MEDIA_MAX_DOWNLOAD_MB", chatJID, msgID, fileLength)
+		return
+	}
+
 	outPath := autoDownloadPath(chatJID, msgID, filename)
 	outDir := filepath.Dir(outPath)
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
@@ -421,6 +427,11 @@ func (c *Client) autoDownloadMedia(msgID, chatJID, mediaType, filename, rawURL, 
 
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+
+	if maxBytes > 0 {
+		// The declared length comes from the sender, so also limit the transfer
+		ctx = withDownloadLimit(ctx, maxBytes)
+	}
 
 	data, err := c.Download(ctx, dl)
 	if err != nil {

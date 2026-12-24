@@ -259,6 +259,8 @@ Environment variables for the bridge (set in `.env` or `docker-compose.yaml`):
 | `STORAGE_QUOTA_MB` | `10240` | Device storage quota |
 | `API_PORT` | `8080` | Bridge HTTP port (internal) |
 | `TRUSTED_PROXIES` | *(empty)* | Comma-separated IPs/CIDRs of your own reverse proxies. Only requests from these peers have their `X-Forwarded-For` header used for rate limiting and audit logs. Leave empty unless the bridge sits behind a reverse proxy |
+| `MEDIA_MAX_DOWNLOAD_MB` | *(no cap)* | Skip incoming media larger than this, for auto-download and `download_media` (which also has a fixed 100 MB limit) |
+| `MEDIA_RETENTION_DAYS` | *(keep forever)* | Permanently delete downloaded media older than this from `store/media/` and the per-chat folders, checked hourly. Databases are not touched |
 
 Environment variables for the MCP server:
 

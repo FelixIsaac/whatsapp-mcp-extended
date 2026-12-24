@@ -38,6 +38,11 @@ type Config struct {
 	// TRUSTED_PROXIES: comma-separated IPs/CIDRs of reverse proxies whose X-Forwarded-For
 	// header is honoured for rate limiting and audit logs. Empty (default) = never trusted.
 	TrustedProxies string
+
+	// MEDIA_MAX_DOWNLOAD_MB: largest incoming media file to download. 0 (default) = no cap.
+	MediaMaxDownloadMB uint32
+	// MEDIA_RETENTION_DAYS: delete downloaded media older than this. 0 (default) = keep forever.
+	MediaRetentionDays uint32
 }
 
 // NewConfig creates a new configuration with default values
@@ -137,6 +142,19 @@ func NewConfig() *Config {
 	}
 
 	cfg.TrustedProxies = strings.TrimSpace(os.Getenv("TRUSTED_PROXIES"))
+
+	if size := os.Getenv("MEDIA_MAX_DOWNLOAD_MB"); size != "" {
+		if s, err := strconv.ParseUint(size, 10, 32); err == nil {
+			cfg.MediaMaxDownloadMB = uint32(s)
+		}
+	}
+
+	if days := os.Getenv("MEDIA_RETENTION_DAYS"); days != "" {
+		// 16 bits keeps the cutoff date arithmetic in range
+		if d, err := strconv.ParseUint(days, 10, 16); err == nil {
+			cfg.MediaRetentionDays = uint32(d)
+		}
+	}
 
 	return cfg
 }
