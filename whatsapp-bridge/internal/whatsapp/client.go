@@ -25,6 +25,7 @@ import (
 
 	"whatsapp-bridge/internal/antiban"
 	"whatsapp-bridge/internal/config"
+	"whatsapp-bridge/internal/logsafe"
 	localTypes "whatsapp-bridge/internal/types"
 )
 
@@ -71,8 +72,11 @@ func NewClient(logger waLog.Logger) (*Client, error) {
 // NewClientWithConfig creates a new WhatsApp client with custom configuration.
 // Configures history sync limits and creates/opens the session database.
 func NewClientWithConfig(logger waLog.Logger, cfg *config.Config) (*Client, error) {
+	// Shortens phone numbers and chat ids in every line, whatsmeow's own lines included
+	logger = logsafe.Wrap(logger)
+
 	// Create database connection for storing session data
-	dbLog := waLog.Stdout("Database", "INFO", true)
+	dbLog := logsafe.NoDebug(logsafe.Wrap(waLog.Stdout("Database", "INFO", true)))
 
 	// Create directory for database if it doesn't exist
 	if err := os.MkdirAll("store", 0755); err != nil {
@@ -114,7 +118,7 @@ func NewClientWithConfig(logger waLog.Logger, cfg *config.Config) (*Client, erro
 	}
 
 	// Create client instance
-	client := whatsmeow.NewClient(deviceStore, logger)
+	client := whatsmeow.NewClient(deviceStore, logsafe.NoDebug(logger))
 	if client == nil {
 		return nil, fmt.Errorf("failed to create WhatsApp client")
 	}

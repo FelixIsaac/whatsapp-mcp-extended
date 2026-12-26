@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -147,9 +148,23 @@ func AuthMiddleware(next http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 
-		security.LogAuthSuccess(ip, r.URL.Path)
+		security.LogAuthSuccess(ip, auditPath(r))
 		next(w, r)
 	}
+}
+
+// pathID matches what follows a route that ends in a slash when it is an id, as in
+// /api/webhooks/3/test or /api/group/120363000000009876@g.us.
+var pathID = regexp.MustCompile(`^[0-9][0-9:._-]*(@[a-z.]+)?(/[a-z]+)?$`)
+
+// auditPath returns the request path for the audit log. Callers sometimes put a group's
+// name where its id belongs, so anything after the route that is not an id is left out.
+func auditPath(r *http.Request) string {
+	rest := strings.TrimPrefix(r.URL.Path, r.Pattern)
+	if !strings.HasSuffix(r.Pattern, "/") || rest == "" || pathID.MatchString(rest) {
+		return r.URL.Path
+	}
+	return r.Pattern + "…"
 }
 
 // RateLimitMiddleware limits requests per client (see clientIP for how the

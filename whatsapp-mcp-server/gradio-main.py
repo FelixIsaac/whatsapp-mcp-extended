@@ -54,17 +54,9 @@ from whatsapp import unfollow_newsletter as whatsapp_unfollow_newsletter
 from whatsapp import update_blocklist as whatsapp_update_blocklist
 from whatsapp import update_group as whatsapp_update_group
 
-# Configure logging
-logging.basicConfig(
-    level=logging.DEBUG if os.environ.get("DEBUG") == "true" else logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-)
-
-# Initialize FastMCP server
-mcp = FastMCP(
-    "whatsapp",
-    log_level="DEBUG" if os.environ.get("DEBUG") == "true" else "INFO",
-)
+# Initialize FastMCP server. Importing whatsapp has set up logging (lib/utils.py), which
+# keeps the libraries at INFO: their debug lines hold message text.
+mcp = FastMCP("whatsapp", log_level="INFO")
 
 # Define MCP tools (these will be exposed through both MCP and Gradio)
 

@@ -1,9 +1,11 @@
 package webhook
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
+	"regexp/syntax"
 	"strings"
 	"sync"
 	"time"
@@ -55,12 +57,13 @@ func (wm *Manager) LoadWebhookConfigs() error {
 	wm.configs = configs
 	wm.logger.Infof("Loaded %d webhook configurations", len(configs))
 
-	// Debug logging
+	// Debug logging. Names and trigger values stay out of the log: a value is a phone
+	// number, a chat id or words to look for. GET /api/webhooks shows them.
 	for i, config := range configs {
-		wm.logger.Infof("Webhook %d: ID=%d, Name=%s, Triggers=%d", i, config.ID, config.Name, len(config.Triggers))
+		wm.logger.Infof("Webhook %d: ID=%d, Triggers=%d", i, config.ID, len(config.Triggers))
 		for j, trigger := range config.Triggers {
-			wm.logger.Infof("  Trigger %d: type=%s, value=%s, match=%s, enabled=%t",
-				j, trigger.TriggerType, trigger.TriggerValue, trigger.MatchType, trigger.Enabled)
+			wm.logger.Infof("  Trigger %d: ID=%d, type=%s, match=%s, enabled=%t",
+				j, trigger.ID, trigger.TriggerType, trigger.MatchType, trigger.Enabled)
 		}
 	}
 
@@ -121,19 +124,18 @@ func (wm *Manager) matchesTrigger(trigger types.WebhookTrigger, msg *events.Mess
 		return true
 
 	case "chat_jid":
-		return wm.matchesString(msg.Info.Chat.String(), trigger.TriggerValue, trigger.MatchType)
+		return wm.matchesString(msg.Info.Chat.String(), trigger)
 
 	case "sender":
 		senderJID := msg.Info.Sender.String()
 		senderUser := msg.Info.Sender.User
-		return wm.matchesString(senderJID, trigger.TriggerValue, trigger.MatchType) ||
-			wm.matchesString(senderUser, trigger.TriggerValue, trigger.MatchType)
+		return wm.matchesString(senderJID, trigger) || wm.matchesString(senderUser, trigger)
 
 	case "keyword":
-		return wm.matchesString(content, trigger.TriggerValue, trigger.MatchType)
+		return wm.matchesString(content, trigger)
 
 	case "media_type":
-		return wm.matchesString(mediaType, trigger.TriggerValue, trigger.MatchType)
+		return wm.matchesString(mediaType, trigger)
 
 	default:
 		wm.logger.Warnf("Unknown trigger type: %s", trigger.TriggerType)
@@ -141,9 +143,10 @@ func (wm *Manager) matchesTrigger(trigger types.WebhookTrigger, msg *events.Mess
 	}
 }
 
-// matchesString performs string matching based on match type
-func (wm *Manager) matchesString(text, pattern, matchType string) bool {
-	switch matchType {
+// matchesString compares text with the trigger's value, based on its match type
+func (wm *Manager) matchesString(text string, trigger types.WebhookTrigger) bool {
+	pattern := trigger.TriggerValue
+	switch trigger.MatchType {
 	case "exact":
 		return text == pattern
 
@@ -153,13 +156,19 @@ func (wm *Manager) matchesString(text, pattern, matchType string) bool {
 	case "regex":
 		matched, err := regexp.MatchString(pattern, text)
 		if err != nil {
-			wm.logger.Warnf("Invalid regex pattern '%s': %v", pattern, err)
+			// The error quotes the pattern, so log only what is wrong with it
+			reason := "cannot be compiled"
+			var syntaxErr *syntax.Error
+			if errors.As(err, &syntaxErr) {
+				reason = syntaxErr.Code.String()
+			}
+			wm.logger.Warnf("Invalid regex pattern in trigger %d of webhook %d: %s", trigger.ID, trigger.WebhookConfigID, reason)
 			return false
 		}
 		return matched
 
 	default:
-		wm.logger.Warnf("Unknown match type: %s", matchType)
+		wm.logger.Warnf("Unknown match type: %s", trigger.MatchType)
 		return false
 	}
 }
