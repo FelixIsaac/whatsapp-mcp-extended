@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"whatsapp-bridge/internal/logsafe"
+
 	"golang.org/x/crypto/hkdf"
 )
 
@@ -167,7 +169,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	// Persist under store/media/<chat_jid>/<message_id><ext> (relative to bridge cwd).
 	storeDir := filepath.Join("store", "media", sanitizePath(req.ChatJID))
 	if err := os.MkdirAll(storeDir, 0o755); err != nil {
-		SendJSONError(w, "mkdir failed: "+err.Error(), http.StatusInternalServerError)
+		SendJSONError(w, "mkdir failed: "+logsafe.Cause(err).Error(), http.StatusInternalServerError)
 		return
 	}
 	ext := mediaExt[mediaType]
@@ -180,14 +182,16 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	// Atomic write: write to a sibling tmp file, then rename into place so partial
 	// writes never become visible and concurrent requests for the same message
 	// can't tear each other's output.
+	// Errors go out without the path: the MCP server logs them, and ext comes from the
+	// sender's file name.
 	tmpPath := outPath + ".tmp"
 	if err := os.WriteFile(tmpPath, plain, 0o644); err != nil {
-		SendJSONError(w, "write failed: "+err.Error(), http.StatusInternalServerError)
+		SendJSONError(w, "write failed: "+logsafe.Cause(err).Error(), http.StatusInternalServerError)
 		return
 	}
 	if err := os.Rename(tmpPath, outPath); err != nil {
 		_ = os.Remove(tmpPath)
-		SendJSONError(w, "rename failed: "+err.Error(), http.StatusInternalServerError)
+		SendJSONError(w, "rename failed: "+logsafe.Cause(err).Error(), http.StatusInternalServerError)
 		return
 	}
 

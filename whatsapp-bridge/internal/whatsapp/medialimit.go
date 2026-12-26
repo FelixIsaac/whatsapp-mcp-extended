@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"whatsapp-bridge/internal/logsafe"
 )
 
 // encryptedOverhead is the room the size cap leaves for the padding and MAC
@@ -117,7 +119,7 @@ func (c *Client) StartMediaRetention() {
 		for {
 			removed, err := sweepMedia("store", time.Now().AddDate(0, 0, -int(days)))
 			if err != nil {
-				c.logger.Warnf("Media retention: %v", err)
+				c.logger.Warnf("Media retention: %v", logsafe.Cause(err))
 			}
 			if removed > 0 {
 				c.logger.Infof("Media retention: removed %d files", removed)

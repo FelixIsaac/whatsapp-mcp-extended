@@ -2,6 +2,7 @@
 
 import logging
 import os
+import re
 from pathlib import Path
 
 # Load .env file from project root - check multiple locations
@@ -23,18 +24,55 @@ except ImportError:
     pass  # python-dotenv not available, continue without it
 
 
+# People post these logs in public issues. Message text, names and file names must never be
+# logged, at any level; phone numbers and chat ids are shortened to their last four digits.
+_LONG_NUMBER = re.compile(r"(?<![0-9A-Za-z])\d{3,}(\d{4})(?![0-9A-Za-z])")
+# Errors that quote data: SQLite on text that isn't UTF-8, the MCP library on a notification it
+# rejects (both quote it last, so cut to the end), and pydantic on input that fails validation.
+_QUOTED_TO_END = re.compile(r"(with text '|Message was: ).*", re.DOTALL)
+_REJECTED_INPUT = re.compile(r"input_value=.*?, input_type=", re.DOTALL)
+
+# Loggers that DEBUG=true switches to debug: they log method names and stream states. The
+# debug lines of other libraries hold whole requests and answers, so those stay at INFO.
+_DEBUG_LOGGERS = ("whatsapp-mcp", "mcp.server.streamable_http", "mcp.server.streamable_http_manager")
+
+
+def redact(text: str) -> str:
+    """Shorten phone numbers and chat ids in a log line, and leave out data that errors quote.
+
+    Args:
+        text: Log line.
+
+    Returns:
+        The line, with 6500001234@s.whatsapp.net as …1234@s.whatsapp.net.
+    """
+    text = _REJECTED_INPUT.sub("input_value=…, input_type=", text)
+    text = _QUOTED_TO_END.sub(r"\1…", text)
+    return _LONG_NUMBER.sub(r"…\1", text)
+
+
+class _RedactingFormatter(logging.Formatter):
+    """Formatter that passes the finished line, traceback included, through redact()."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        return redact(super().format(record))
+
+
 # Set up logging
 def setup_logging(debug: bool = False) -> logging.Logger:
     """Configure and return the application logger.
 
     Args:
-        debug: Enable DEBUG level logging if True.
+        debug: Enable DEBUG level logging if True, for this server and the MCP transport only.
 
     Returns:
         Configured logger instance.
     """
-    level = logging.DEBUG if debug else logging.INFO
-    logging.basicConfig(level=level, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+    handler = logging.StreamHandler()
+    handler.setFormatter(_RedactingFormatter("%(asctime)s - %(name)s - %(levelname)s - %(message)s"))
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
+    for name in _DEBUG_LOGGERS:
+        logging.getLogger(name).setLevel(logging.DEBUG if debug else logging.INFO)
     return logging.getLogger("whatsapp-mcp")
 
 

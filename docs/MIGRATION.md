@@ -18,6 +18,13 @@ This guide covers how to run database migrations safely for existing WhatsApp MC
 
 No database migration is needed for these, but behaviour changed.
 
+### Logs (v0.4.1)
+
+- Logs no longer contain message text, names, file names, webhook URLs or the API key, and phone numbers and chat ids are shortened to the last four digits. Scripts that read those from the log need another source, such as the bridge API or a [webhook](./WEBHOOK.md).
+- A history sync logs one line of counts per chat instead of two lines per message.
+- `DEBUG=true` on the MCP server now covers this server and the MCP transport only. The debug lines of other libraries contained whole requests and answers.
+- Lines from before the update stay in the old container's log. See [Before You Post a Log](./TROUBLESHOOTING.md#before-you-post-a-log).
+
 ### API authentication and rate limiting
 
 - The rate limit (100 requests/minute) now counts per client IP address. Before, each new connection got its own allowance, so a busy script or agent can now see `429 Rate limit exceeded`.

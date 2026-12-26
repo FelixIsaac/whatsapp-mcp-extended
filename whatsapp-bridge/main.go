@@ -16,6 +16,7 @@ import (
 	"whatsapp-bridge/internal/api"
 	"whatsapp-bridge/internal/config"
 	"whatsapp-bridge/internal/database"
+	"whatsapp-bridge/internal/logsafe"
 	localTypes "whatsapp-bridge/internal/types"
 	"whatsapp-bridge/internal/webhook"
 	"whatsapp-bridge/internal/whatsapp"
@@ -87,9 +88,27 @@ func fireConnectionEvent(wm *webhook.Manager, client *whatsapp.Client, eventType
 	})
 }
 
+// renameChat stores the new name of a renamed group.
+func renameChat(messageStore *database.MessageStore, logger waLog.Logger, evt *events.GroupInfo) {
+	if evt.Name == nil || evt.Name.Name == "" {
+		return
+	}
+	if err := messageStore.RenameChat(evt.JID.String(), evt.Name.Name); err != nil {
+		logger.Warnf("Failed to rename chat %s: %v", evt.JID, err)
+		return
+	}
+	logger.Infof("Renamed chat %s", evt.JID)
+}
+
+// syncStatusCommand returns the command that shows the sync progress. It is printed at
+// startup, so it names the API key variable instead of holding the key.
+func syncStatusCommand(port int) string {
+	return fmt.Sprintf(`curl -H "X-API-Key: $API_KEY" http://localhost:%d/api/sync-status`, port)
+}
+
 func main() {
-	// Set up logger
-	logger := waLog.Stdout("Client", "INFO", true)
+	// Set up logger. People post this log in public issues: see package logsafe for what may go in it.
+	logger := logsafe.Wrap(waLog.Stdout("Client", "INFO", true))
 	logger.Infof("Starting WhatsApp client...")
 
 	// Security: read the API key once and require it unless auth is explicitly disabled
@@ -159,13 +178,7 @@ func main() {
 			client.HandleMessage(messageStore, webhookManager, v)
 
 		case *events.GroupInfo:
-			if v.Name != nil && v.Name.Name != "" {
-				if err := messageStore.RenameChat(v.JID.String(), v.Name.Name); err != nil {
-					logger.Warnf("Failed to rename chat %s: %v", v.JID, err)
-				} else {
-					logger.Infof("Renamed chat %s to %s", v.JID, v.Name.Name)
-				}
-			}
+			renameChat(messageStore, logger, v)
 
 		case *events.HistorySync:
 			// Process history sync events with detailed logging
@@ -469,7 +482,7 @@ func main() {
 	fmt.Println("REST server is running. Press Ctrl+C to disconnect and exit.")
 	fmt.Println("=" + fmt.Sprintf("%150s", ""))
 	fmt.Println("Monitor sync progress:")
-	fmt.Println("  curl -H 'X-API-Key: " + apiKey + "' http://localhost:" + fmt.Sprintf("%d", cfg.APIPort) + "/api/sync-status")
+	fmt.Println("  " + syncStatusCommand(cfg.APIPort))
 	fmt.Println("=" + fmt.Sprintf("%150s", ""))
 
 	// Periodically log sync stats

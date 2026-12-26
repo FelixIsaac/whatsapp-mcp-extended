@@ -28,6 +28,7 @@ whatsapp-mcp-extended is designed for **local/personal use** (single user, trust
 - All bridge endpoints require `X-API-Key` header — prevents unauthorized tool calls from other local processes
 - Docker services communicate over an isolated internal network (`whatsapp_internal`)
 - All Docker ports explicitly mapped to `127.0.0.1:PORT` — no accidental LAN exposure
+- Logs leave out message text, names, file names and the API key, and shorten phone numbers and chat ids. Up to v0.4.0 they contained all of these, so [check old logs before sharing them](docs/TROUBLESHOOTING.md#before-you-post-a-log)
 
 ### What is out of scope
 - **Prompt injection via incoming messages** — an attacker who can send you WhatsApp messages may craft a message that influences Claude's behavior. Mitigate at the agent layer (human approval before destructive actions).
@@ -40,5 +41,5 @@ Only the latest release is supported. Upgrade to the latest version before repor
 
 | Version | Supported |
 |---------|-----------|
-| 0.3.x   | ✅ Yes |
-| < 0.3   | ❌ No |
+| 0.4.x   | ✅ Yes |
+| < 0.4   | ❌ No |

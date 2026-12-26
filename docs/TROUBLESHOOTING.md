@@ -14,6 +14,7 @@ For how sessions expire and what forces a logout, see [Session Reliability](../R
 - [Database Errors](#database-errors): read-only, locked, corrupted
 - [MCP Server Errors](#mcp-server-errors): `messages.db not found`, `BridgeError`, missing module
 - [Operational Issues](#operational-issues): restart loops, high memory
+- [Questions?](#questions): posting an issue, and [what to take out of a log first](#before-you-post-a-log)
 
 ---
 
@@ -369,8 +370,36 @@ If `docker-compose up` itself fails with `API_KEY is required - see .env.example
 
 ## Questions?
 
-Found an error that isn't listed here? [Open an issue](https://github.com/FelixIsaac/whatsapp-mcp-extended/issues) with the log lines, your OS and your Docker version, or send a PR adding it to this guide. Recent bridge logs are the most useful thing to include:
+Found an error that isn't listed here? [Open an issue](https://github.com/FelixIsaac/whatsapp-mcp-extended/issues) with the log lines, your OS and your Docker version, or send a PR adding it to this guide. Recent bridge logs are the most useful thing to include, once you have [looked through them](#before-you-post-a-log):
 
 ```bash
 docker-compose logs whatsapp-bridge --tail=50
 ```
+
+### Before You Post a Log
+
+Issues are public. Read the lines first and take out anything a stranger shouldn't see.
+
+**Lines written by v0.4.0 or earlier contain private data:**
+
+- **Bridge:** the text and captions of messages from a history sync, with sender and chat; names of contacts, groups and files; full phone numbers and chat ids; webhook URLs and trigger words; and your `API_KEY`, in the `curl` line at startup.
+- **MCP server in Docker:** everything your AI client read from WhatsApp. This log ran at debug level by default.
+
+**Updating doesn't clean old lines.** Docker keeps a container's log until the container is made again, and `docker-compose restart` doesn't do that. This updates and starts with empty logs; your messages and the pairing stay:
+
+```bash
+git pull
+docker-compose up -d --build --force-recreate
+```
+
+To check a log you saved or posted, put its text in a file and list the lines that look private:
+
+```bash
+grep -nE 'Message content:|Stored message:|chunk:|Received JSON|Using (contact|group) name:|Using existing chat name for .*: |Renamed chat .* to |auto-download: .*store/|, (Name|value)=|Webhook .* to https?://|X-API-Key: [^$]|[0-9]{10,}' saved-log.txt
+```
+
+This finds the known kinds of lines. An empty answer is a good sign but no proof, so still read the log.
+
+**Newer lines** leave out message text, names and file names, and shorten phone numbers and chat ids to the last four digits (`…1234@s.whatsapp.net`). They still contain message ids, times, IP addresses, the host names of your webhooks and, while you pair, the QR or pairing code.
+
+**Already posted an old log?** Editing the issue isn't enough, because anyone can open its edit history. Also [delete the old version from that history](https://docs.github.com/en/communities/moderating-comments-and-conversations/tracking-changes-in-a-comment). Copies that people already read or got by email can't be taken back, so also replace what was in it: set a new `API_KEY` in `.env` and run `docker-compose up -d --force-recreate`, and get a new URL for any webhook whose URL works like a password.

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"whatsapp-bridge/internal/database"
+	"whatsapp-bridge/internal/logsafe"
 
 	"go.mau.fi/whatsmeow"
 	"go.mau.fi/whatsmeow/proto/waCommon"
@@ -29,12 +30,12 @@ func (c *Client) GetChatName(messageStore *database.MessageStore, jid types.JID,
 	err := messageStore.GetDB().QueryRow("SELECT name FROM chats WHERE jid = ?", chatJID).Scan(&existingName)
 	if err == nil && existingName != "" && !isPhoneNumber(existingName) {
 		// Chat exists with a real name, use that
-		c.logger.Infof("Using existing chat name for %s: %s", chatJID, existingName)
+		c.logger.Infof("Using existing chat name for %s", chatJID)
 		return existingName
 	}
 
-	// Need to determine chat name
-	var name string
+	// Need to determine chat name. The log says where it came from, never the name itself.
+	var name, source string
 
 	if jid.Server == "g.us" {
 		// This is a group chat
@@ -69,6 +70,7 @@ func (c *Client) GetChatName(messageStore *database.MessageStore, jid types.JID,
 			} else if convName != nil && *convName != "" {
 				name = *convName
 			}
+			source = "history sync"
 		}
 
 		// If we didn't get a name, try group info
@@ -76,13 +78,15 @@ func (c *Client) GetChatName(messageStore *database.MessageStore, jid types.JID,
 			groupInfo, err := c.Client.GetGroupInfo(context.Background(), jid)
 			if err == nil && groupInfo.Name != "" {
 				name = groupInfo.Name
+				source = "group info"
 			} else {
 				// Fallback name for groups
 				name = fmt.Sprintf("Group %s", jid.User)
+				source = "group id, no name found"
 			}
 		}
 
-		c.logger.Infof("Using group name: %s", name)
+		c.logger.Infof("Using group name from %s", source)
 	} else {
 		// This is an individual contact
 		c.logger.Infof("Getting name for contact: %s", chatJID)
@@ -91,26 +95,26 @@ func (c *Client) GetChatName(messageStore *database.MessageStore, jid types.JID,
 		contact, err := c.Store.Contacts.GetContact(context.Background(), jid)
 		if err == nil && contact.Found {
 			if contact.FullName != "" {
-				name = contact.FullName
+				name, source = contact.FullName, "full name"
 			} else if contact.PushName != "" {
-				name = contact.PushName
+				name, source = contact.PushName, "push name"
 			} else if contact.FirstName != "" {
-				name = contact.FirstName
+				name, source = contact.FirstName, "first name"
 			} else if contact.BusinessName != "" {
-				name = contact.BusinessName
+				name, source = contact.BusinessName, "business name"
 			}
 		}
 		if name == "" {
 			if sender != "" {
 				// Fallback to sender
-				name = sender
+				name, source = sender, "sender id, no name found"
 			} else {
 				// Last fallback to JID
-				name = jid.User
+				name, source = jid.User, "chat id, no name found"
 			}
 		}
 
-		c.logger.Infof("Using contact name: %s", name)
+		c.logger.Infof("Using contact name from %s", source)
 	}
 
 	return name
@@ -243,7 +247,10 @@ func (c *Client) HandleHistorySync(messageStore *database.MessageStore, historyS
 				c.logger.Warnf("Failed to store chat: %v", err)
 			}
 
-			// Store messages
+			// Store messages. The log gets one line of counts per chat: what the messages
+			// say, their captions and file names never go in it, at any level.
+			stored := map[string]int{}
+			empty, undated, failed := 0, 0, 0
 			for _, msg := range messages {
 				if msg == nil || msg.Message == nil {
 					continue
@@ -264,11 +271,9 @@ func (c *Client) HandleHistorySync(messageStore *database.MessageStore, historyS
 					mediaType, filename, url, directPath, mediaKey, fileSHA256, fileEncSHA256, fileLength = ExtractMediaInfo(msg.Message.Message)
 				}
 
-				// Log the message content for debugging
-				c.logger.Infof("Message content: %v, Media Type: %v", content, mediaType)
-
 				// Skip messages with no content and no media
 				if content == "" && mediaType == "" {
+					empty++
 					continue
 				}
 
@@ -283,6 +288,7 @@ func (c *Client) HandleHistorySync(messageStore *database.MessageStore, historyS
 				// Get message timestamp
 				ts2 := msg.Message.GetMessageTimestamp()
 				if ts2 == 0 {
+					undated++
 					continue
 				}
 				timestamp := time.Unix(int64(ts2), 0)
@@ -308,19 +314,19 @@ func (c *Client) HandleHistorySync(messageStore *database.MessageStore, historyS
 					fileLength,
 				)
 				if err != nil {
-					c.logger.Warnf("Failed to store history message: %v", err)
+					failed++
+					c.logger.Warnf("Failed to store history message %s: %v", msgID, err)
 				} else {
 					syncedCount++
-					// Log successful message storage
 					if mediaType != "" {
-						c.logger.Infof("Stored message: [%s] %s -> %s: [%s: %s] %s",
-							timestamp.Format("2006-01-02 15:04:05"), sender, chatJID, mediaType, filename, content)
+						stored[mediaType]++
 					} else {
-						c.logger.Infof("Stored message: [%s] %s -> %s: %s",
-							timestamp.Format("2006-01-02 15:04:05"), sender, chatJID, content)
+						stored["text"]++
 					}
 				}
 			}
+			c.logger.Infof("History sync: chat %s: %d messages, stored %v, %d without text or media, %d without a time, %d failed",
+				chatJID, len(messages), stored, empty, undated, failed)
 		}
 	}
 
@@ -376,22 +382,25 @@ func autoDownloadPath(chatJID, msgID, filename string) string {
 // autoDownloadMedia downloads and saves media to disk immediately after receiving a message,
 // before the WhatsApp CDN URL expires. Runs as a goroutine; all errors are logged and ignored.
 func (c *Client) autoDownloadMedia(msgID, chatJID, mediaType, filename, rawURL, directPath string, mediaKey, fileSHA256, fileEncSHA256 []byte, fileLength uint64) {
+	// outPath holds the sender's file name, so the log names the file by message id.
+	// That is also how its name on disk starts.
+	what := fmt.Sprintf("%s %s in %s", mediaType, msgID, chatJID)
+
 	maxBytes := c.MaxMediaDownloadBytes()
 	if maxBytes > 0 && fileLength > uint64(maxBytes) {
-		c.logger.Infof("auto-download: skipping %s/%s: %d bytes is over MEDIA_MAX_DOWNLOAD_MB", chatJID, msgID, fileLength)
+		c.logger.Infof("auto-download: skipping %s: %d KB is over MEDIA_MAX_DOWNLOAD_MB", what, fileLength>>10)
 		return
 	}
 
 	outPath := autoDownloadPath(chatJID, msgID, filename)
-	outDir := filepath.Dir(outPath)
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
-		c.logger.Warnf("auto-download: mkdir %s: %v", outDir, err)
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+		c.logger.Warnf("auto-download: folder for %s: %v", what, logsafe.Cause(err))
 		return
 	}
 
 	// Skip if already downloaded
 	if info, err := os.Stat(outPath); err == nil && info.Size() > 0 {
-		c.logger.Infof("auto-download: %s already exists, skipping", outPath)
+		c.logger.Infof("auto-download: %s already exists, skipping", what)
 		return
 	}
 
@@ -435,16 +444,16 @@ func (c *Client) autoDownloadMedia(msgID, chatJID, mediaType, filename, rawURL, 
 
 	data, err := c.Download(ctx, dl)
 	if err != nil {
-		c.logger.Warnf("auto-download: %s/%s: %v", chatJID, msgID, err)
+		c.logger.Warnf("auto-download: %s: %v", what, logsafe.Cause(err))
 		return
 	}
 
 	if err := os.WriteFile(outPath, data, 0o644); err != nil {
-		c.logger.Warnf("auto-download: write %s: %v", outPath, err)
+		c.logger.Warnf("auto-download: write %s: %v", what, logsafe.Cause(err))
 		return
 	}
 
-	c.logger.Infof("auto-download: saved %s (%d bytes)", outPath, len(data))
+	c.logger.Infof("auto-download: saved %s (%d KB)", what, len(data)>>10)
 }
 
 // autoDownloadableMedia implements whatsmeow.DownloadableMessage for auto-download.

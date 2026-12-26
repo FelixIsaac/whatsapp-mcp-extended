@@ -156,13 +156,15 @@ Delivery: async with exponential backoff, HMAC-SHA256 signatures
 - `BRIDGE_HOST`: Go bridge hostname (default: localhost, set to container name in docker)
 - `MCP_ALLOWED_HOSTS`: Extra `Host` header values accepted by the SSE/streamable-http transport, comma-separated (e.g. `whatsapp_mcp:8081`). Each entry is `name`, `name:port`, or `name:*` (any port); the matching `http://` and `https://` origins are allowed too. Needed when clients reach the server by a name other than localhost; otherwise requests get 421 Misdirected Request (or 403 Invalid Origin for clients that send an Origin header)
 - `GRADIO`: Enable/disable Gradio UI (true/false)
-- `DEBUG`: Enable debug logging
+- `DEBUG`: Debug logging for this server and the MCP transport. Other libraries stay at INFO: their debug lines hold message text
 
 ## Technology References and Security
 
 [docs/REFERENCE.md](docs/REFERENCE.md): whatsmeow, message ID and JID formats, MCP tool output, API auth, webhook URLs, media paths, rate limiting, CORS, containers, chat names. Read before changing any of those.
 
 ## Code Standards
+
+**Logs are public:** people paste them into issues. Never log message text, captions, names, file names or keys, at any level. Ids are shortened for you by `internal/logsafe` (Go) and `lib/utils.py` (Python).
 
 ### Go
 - Use `logger` for logging, not `fmt.Println` (except QR/server status)

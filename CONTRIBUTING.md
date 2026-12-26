@@ -82,7 +82,7 @@ npm run dev
 
 - Check existing issues first
 - Include steps to reproduce
-- Include error logs if applicable
+- Include error logs if applicable, after [taking private data out of them](docs/TROUBLESHOOTING.md#before-you-post-a-log)
 - Specify your environment (OS, Docker version, etc.)
 
 ## Architecture
