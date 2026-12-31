@@ -138,7 +138,7 @@ Migration:
 |------|-------------|
 | `list_chats` | List all chats |
 | `get_chat` | Get chat by JID |
-| `list_messages` | Search messages with filters |
+| `list_messages` | Search messages with filters (replies include the quoted message ID, sender and text) |
 | `get_message_context` | Get messages around a specific message |
 | `request_history` | Request older message history |
 

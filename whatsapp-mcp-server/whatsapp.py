@@ -64,6 +64,9 @@ class Message:
     media_type: str | None = None
     filename: str | None = None
     file_length: int | None = None
+    quoted_message_id: str | None = None
+    quoted_sender_jid: str | None = None
+    quoted_text_preview: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Convert Message to dictionary for structured output."""
@@ -81,6 +84,16 @@ class Message:
         if self.media_type:
             result["filename"] = self.filename
             result["file_length"] = self.file_length
+        if self.quoted_message_id:
+            result["quoted_message_id"] = self.quoted_message_id
+            if self.quoted_sender_jid:
+                # WhatsApp often names the author by LID; try the phone JID too.
+                for jid in _resolve_equivalent_jids(self.quoted_sender_jid):
+                    name = get_sender_name(jid)
+                    if name != jid:
+                        break
+                result["quoted_sender_name"] = name
+            result["quoted_text_preview"] = self.quoted_text_preview
         return result
 
 
@@ -323,7 +336,7 @@ def list_messages(
 
         # Build base query - include filename and file_length for media metadata
         query_parts = [
-            "SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type, messages.filename, messages.file_length FROM messages"
+            "SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type, messages.filename, messages.file_length, messages.quoted_message_id, messages.quoted_sender_name, messages.quoted_text_preview FROM messages"
         ]
         query_parts.append("JOIN chats ON messages.chat_jid = chats.jid")
         where_clauses = []
@@ -389,6 +402,9 @@ def list_messages(
                 media_type=msg[7],
                 filename=msg[8],
                 file_length=msg[9],
+                quoted_message_id=msg[10],
+                quoted_sender_jid=msg[11],
+                quoted_text_preview=msg[12],
             )
             result.append(message)
 
@@ -431,7 +447,7 @@ def get_message_context(message_id: str, before: int = 5, after: int = 5) -> Mes
         # Get the target message first
         cursor.execute(
             """
-            SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.chat_jid, messages.media_type, messages.filename, messages.file_length
+            SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.chat_jid, messages.media_type, messages.filename, messages.file_length, messages.quoted_message_id, messages.quoted_sender_name, messages.quoted_text_preview
             FROM messages
             JOIN chats ON messages.chat_jid = chats.jid
             WHERE messages.id = ?
@@ -454,12 +470,15 @@ def get_message_context(message_id: str, before: int = 5, after: int = 5) -> Mes
             media_type=msg_data[8],
             filename=msg_data[9],
             file_length=msg_data[10],
+            quoted_message_id=msg_data[11],
+            quoted_sender_jid=msg_data[12],
+            quoted_text_preview=msg_data[13],
         )
 
         # Get messages before
         cursor.execute(
             """
-            SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type, messages.filename, messages.file_length
+            SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type, messages.filename, messages.file_length, messages.quoted_message_id, messages.quoted_sender_name, messages.quoted_text_preview
             FROM messages
             JOIN chats ON messages.chat_jid = chats.jid
             WHERE messages.chat_jid = ? AND messages.timestamp < ?
@@ -483,13 +502,16 @@ def get_message_context(message_id: str, before: int = 5, after: int = 5) -> Mes
                     media_type=msg[7],
                     filename=msg[8],
                     file_length=msg[9],
+                    quoted_message_id=msg[10],
+                    quoted_sender_jid=msg[11],
+                    quoted_text_preview=msg[12],
                 )
             )
 
         # Get messages after
         cursor.execute(
             """
-            SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type, messages.filename, messages.file_length
+            SELECT messages.timestamp, messages.sender, chats.name, messages.content, messages.is_from_me, chats.jid, messages.id, messages.media_type, messages.filename, messages.file_length, messages.quoted_message_id, messages.quoted_sender_name, messages.quoted_text_preview
             FROM messages
             JOIN chats ON messages.chat_jid = chats.jid
             WHERE messages.chat_jid = ? AND messages.timestamp > ?
@@ -513,6 +535,9 @@ def get_message_context(message_id: str, before: int = 5, after: int = 5) -> Mes
                     media_type=msg[7],
                     filename=msg[8],
                     file_length=msg[9],
+                    quoted_message_id=msg[10],
+                    quoted_sender_jid=msg[11],
+                    quoted_text_preview=msg[12],
                 )
             )
 
@@ -788,7 +813,7 @@ def get_last_interaction(jid: str) -> dict[str, Any] | None:
                 m.id,
                 m.media_type,
                 m.filename,
-                m.file_length
+                m.file_length, m.quoted_message_id, m.quoted_sender_name, m.quoted_text_preview
             FROM messages m
             JOIN chats c ON m.chat_jid = c.jid
             WHERE m.sender IN ({sender_ph}) OR c.jid IN ({jid_ph})
@@ -814,6 +839,9 @@ def get_last_interaction(jid: str) -> dict[str, Any] | None:
             media_type=msg_data[7],
             filename=msg_data[8],
             file_length=msg_data[9],
+            quoted_message_id=msg_data[10],
+            quoted_sender_jid=msg_data[11],
+            quoted_text_preview=msg_data[12],
         )
 
         return message.to_dict()
