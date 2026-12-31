@@ -45,6 +45,7 @@ def temp_messages_db():
             sender_name TEXT,
             quoted_message_id TEXT,
             quoted_sender_name TEXT,
+            quoted_text_preview TEXT,
             reply_to_message_id TEXT,
             edit_count INTEGER DEFAULT 0,
             is_edited INTEGER DEFAULT 0,

@@ -94,7 +94,9 @@ def _make_store(path: Path) -> None:
         f"""
         CREATE TABLE chats (jid TEXT PRIMARY KEY, name TEXT, last_message_time TIMESTAMP);
         CREATE TABLE messages (id TEXT, chat_jid TEXT, sender TEXT, content TEXT, timestamp TIMESTAMP, is_from_me BOOLEAN,
-            media_type TEXT, filename TEXT, file_length INTEGER);
+            media_type TEXT, filename TEXT, file_length INTEGER,
+            quoted_message_id TEXT, quoted_sender_name TEXT, quoted_text_preview TEXT,
+            is_forwarded BOOLEAN);
         INSERT INTO chats VALUES ('{PHONE}@s.whatsapp.net', 'MARKNAME', '2026-12-01T10:00:00+00:00');
         INSERT INTO messages (id, chat_jid, sender, content, timestamp, is_from_me) VALUES
             ('M1', '{PHONE}@s.whatsapp.net', '{PHONE}', 'MARKSTORED', '2026-12-01T10:00:00+00:00', 0),

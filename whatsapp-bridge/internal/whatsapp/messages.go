@@ -443,6 +443,8 @@ func (c *Client) SendMessage(messageStore *database.MessageStore, recipient stri
 		fileEncSHA256,
 		fileLength,
 	)
+	rc := ExtractReplyContext(msg)
+	_ = messageStore.StoreMessageContext(sendResp.ID, recipientJID.String(), rc.QuotedID, rc.QuotedSender, rc.QuotedText, rc.IsForwarded)
 
 	return bridgeTypes.SendResult{
 		Success:   true,
